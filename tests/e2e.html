@@ -472,6 +472,59 @@
           assert(!w().CS.model.validatePlan(state().courses, state().plans[0]).ok, '删除关联候选后方案应验证失败');
         });
 
+        await run('清空已选课程：只清空当前方案', async function () {
+          await loadApp(true);
+          await loadSample();
+          eq(activePlan().selected.length, 4);
+          var requiredBefore = activePlan().autoGen.requiredCodes.length;
+          var planBSelected = state().plans[1].selected.slice();
+          click('[data-action="clear-selected"]');
+          await waitFor(function () { return modalTitle() === '清空已选课程'; }, '清空已选确认弹窗');
+          includes(D('.modal').textContent, '4 门已选课程');
+          click('[data-action="confirm-ok"]');
+          await waitFor(function () {
+            return !d().querySelector('.modal') && activePlan().selected.length === 0;
+          }, '清空当前方案已选课程');
+          eq(activePlan().name, '方案 A');
+          eq(state().plans[1].selected.length, planBSelected.length, '其他方案不应受影响');
+          eq(D('.plan-tab.is-active .plan-count').textContent, '0');
+          eq(DA('.course-block.is-selected').length, 0);
+          assert(d().querySelector('.plan-summary.is-ok'), '清空已选后方案应有效');
+          eq(activePlan().autoGen.requiredCodes.length, requiredBefore, '自动生成规则应保留');
+
+          click('[data-action="clear-selected"]');
+          await waitFor(function () {
+            return toastText().indexOf('没有已选课程') !== -1;
+          }, '没有已选课程时的提示');
+          assert(!d().querySelector('.modal'), '没有已选课程时不应打开确认弹窗');
+        });
+
+        await run('清空课程库：删除全部课程并清理全部方案', async function () {
+          await loadApp(true);
+          await loadSample();
+          var excludedBefore = state().plans[1].autoGen.excludedSlots.length;
+          eq(state().plans[1].autoGen.requiredCodes.length, 2);
+          click('[data-action="clear-courses"]');
+          await waitFor(function () { return modalTitle() === '清空课程库'; }, '清空课程库确认弹窗');
+          includes(D('.modal').textContent, '8 门课程信息');
+          click('[data-action="confirm-ok"]');
+          await waitFor(function () { return state().courses.length === 0; }, '课程库清空');
+          eq(state().plans.length, 2, '方案应保留');
+          state().plans.forEach(function (p) {
+            eq(p.selected.length, 0);
+            eq(p.autoGen.requiredCodes.length, 0);
+          });
+          eq(state().plans[1].autoGen.excludedSlots.length, excludedBefore, '排除时间段应保留');
+          assert(d().querySelector('.tt-empty'), '清空后课表应显示空状态');
+          assert(d().querySelector('.empty-state'), '清空后课程库应显示空状态');
+          assert(!d().querySelector('[data-action="clear-courses"]'), '没有课程时不应显示清空课程库按钮');
+
+          await loadApp(false);
+          eq(state().courses.length, 0);
+          eq(state().plans.length, 2);
+          eq(activePlan().name, '方案 A');
+        });
+
         await run('保存与打开本地文件（多方案）、非法文件拒绝与本地持久化', async function () {
           await loadApp(true);
           await loadSample();

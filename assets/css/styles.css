@@ -165,7 +165,7 @@ button { cursor: pointer; }
   line-height: 1;
 }
 .plan-add:hover { color: var(--primary); border-color: var(--primary); background: var(--primary-soft); }
-.plan-actions { display: flex; align-items: center; gap: 1px; }
+.plan-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 1px 1px; }
 .plan-actions .btn-sm { padding: 5px 8px; }
 .plan-summary {
   border: 1px solid transparent;
@@ -265,6 +265,15 @@ button { cursor: pointer; }
 }
 .select:focus { border-color: #93c5fd; box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12); }
 .select-sm { flex: 0 0 auto; padding: 6px 26px 6px 8px; font-size: 12px; background-position: right 8px center; }
+
+.library-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.library-meta-row .hint { font-size: 11.5px; }
 
 .course-list { display: flex; flex-direction: column; gap: 8px; }
 

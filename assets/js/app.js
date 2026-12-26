@@ -199,6 +199,8 @@
           '<button type="button" class="btn btn-sm btn-ghost" data-action="delete-plan"' +
             (state.plans.length <= 1 ? ' disabled title="至少保留一个方案"' : '') + '>删除</button>' +
           '<button type="button" class="btn btn-sm btn-ghost" data-action="compare-plans">对比方案</button>' +
+          '<button type="button" class="btn btn-sm btn-ghost" data-action="clear-selected" ' +
+            'title="取消当前方案的全部已选课程">清空已选课程</button>' +
         '</div>' +
         '<button type="button" class="plan-summary ' + (validation.ok ? 'is-ok' : 'is-bad') +
           '" data-action="validate-plan" title="查看验证结果">' +
@@ -267,7 +269,12 @@
               '<button type="button" class="btn btn-ghost btn-sm" data-action="load-sample">载入示例数据</button>' +
             '</div>' +
           '</div>'
-        : '<div class="course-list" id="course-list">' + renderCourseListHtml(plan) + '</div>');
+        : '<div class="library-meta-row">' +
+            '<span class="hint">共 ' + state.courses.length + ' 门课程</span>' +
+            '<button type="button" class="mini-btn mini-btn-danger" data-action="clear-courses" ' +
+              'title="删除课程库中全部课程信息">清空课程库</button>' +
+          '</div>' +
+          '<div class="course-list" id="course-list">' + renderCourseListHtml(plan) + '</div>');
   }
 
   function courseFilterPass(course, plan, isSelected, blocked) {
@@ -684,6 +691,65 @@
         persist();
         renderAll();
         toast('已删除方案 ' + plan.name, 'info');
+      }
+    });
+  }
+
+  function confirmClearSelected() {
+    var plan = activePlan();
+    if (!plan.selected.length) {
+      toast('当前方案没有已选课程。', 'info');
+      return;
+    }
+    var count = plan.selected.length;
+    var planId = plan.id;
+    openConfirm({
+      title: '清空已选课程',
+      html: '<p>将<strong>取消方案“' + esc(plan.name) + '”中全部 ' + count + ' 门已选课程</strong>。</p>' +
+        '<p class="muted">自动生成规则（必选课程代码、排除时间段）会保留；其他方案不受影响。</p>',
+      confirmLabel: '确认清空',
+      danger: true,
+      onConfirm: function () {
+        var current = state.plans.find(function (p) { return p.id === planId; });
+        if (!current) return;
+        current.selected = [];
+        persist();
+        renderAll();
+        toast('已清空方案“' + current.name + '”的已选课程', 'info');
+      }
+    });
+  }
+
+  function confirmClearCourses() {
+    if (!state.courses.length) {
+      toast('课程库已经是空的。', 'info');
+      return;
+    }
+    var courseCount = state.courses.length;
+    var planCount = state.plans.length;
+    var selectedTotal = state.plans.reduce(function (total, p) {
+      return total + (Array.isArray(p.selected) ? p.selected.length : 0);
+    }, 0);
+    openConfirm({
+      title: '清空课程库',
+      html: '<p>将删除课程库中全部 <strong>' + courseCount + ' 门课程信息</strong>。</p>' +
+        '<p class="muted">课程之间的关联引用会被移除；所有方案（共 ' + planCount + ' 个）的已选课程会被清空' +
+        (selectedTotal ? '（当前共 ' + selectedTotal + ' 门已选）' : '') +
+        '，自动生成的必选课程代码也会被清空。方案本身、排除时间段和其他设置会保留。</p>',
+      confirmLabel: '确认清空',
+      danger: true,
+      onConfirm: function () {
+        state.courses = [];
+        state.plans.forEach(function (p) {
+          p.selected = [];
+          if (p.autoGen) p.autoGen.requiredCodes = [];
+        });
+        ui.search = '';
+        ui.filter = 'all';
+        ui.sidebarTab = 'library';
+        persist();
+        renderAll();
+        toast('已清空课程库和全部方案的已选课程', 'info');
       }
     });
   }
@@ -1667,6 +1733,12 @@
         break;
       case 'compare-plans':
         openCompareModal();
+        break;
+      case 'clear-selected':
+        confirmClearSelected();
+        break;
+      case 'clear-courses':
+        confirmClearCourses();
         break;
       case 'switch-plan':
         if (el.dataset.close === '1') closeModal();
