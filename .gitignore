@@ -37,3 +37,7 @@ htmlcov/
 
 # Logs
 *.log
+
+# Local test artifacts / browser profiles
+.tmp/
+.chrome-profile*/

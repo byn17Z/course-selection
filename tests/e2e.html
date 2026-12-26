@@ -1,0 +1,535 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <title>e2e tests</title>
+  <style>
+    body { font-family: Consolas, monospace; margin: 16px; }
+    #app { width: 1100px; height: 760px; border: 1px solid #94a3b8; }
+    #results { white-space: pre-wrap; margin-top: 12px; }
+    #summary { margin-top: 12px; }
+  </style>
+</head>
+<body>
+  <h1 id="summary">running...</h1>
+  <iframe id="app" title="app"></iframe>
+  <pre id="results"></pre>
+  <script>
+    /* global window, document */
+    (function () {
+      'use strict';
+      var iframe = document.getElementById('app');
+      var results = [];
+      var failures = [];
+
+      function assert(cond, message) {
+        if (!cond) throw new Error(message || '断言失败');
+      }
+      function eq(actual, expected, message) {
+        if (actual !== expected) {
+          throw new Error((message || '') + ' 期望 ' + JSON.stringify(expected) +
+            '，实际 ' + JSON.stringify(actual));
+        }
+      }
+      function includes(text, needle, message) {
+        if (String(text).indexOf(needle) === -1) {
+          throw new Error((message || '') + ' 期望包含“' + needle + '”，实际：' + text);
+        }
+      }
+      function sleep(ms) {
+        return new Promise(function (resolve) { setTimeout(resolve, ms); });
+      }
+      async function waitFor(fn, label, timeoutMs) {
+        var deadline = Date.now() + (timeoutMs || 4000);
+        while (Date.now() < deadline) {
+          try {
+            if (fn()) return;
+          } catch (err) { /* keep polling */ }
+          await sleep(20);
+        }
+        throw new Error('等待超时：' + (label || '条件'));
+      }
+      function w() { return iframe.contentWindow; }
+      function d() { return iframe.contentDocument; }
+      function D(selector, root) {
+        var el = (root || d()).querySelector(selector);
+        if (!el) throw new Error('找不到元素：' + selector);
+        return el;
+      }
+      function DA(selector, root) {
+        return Array.prototype.slice.call((root || d()).querySelectorAll(selector));
+      }
+      function click(selector, root) {
+        D(selector, root).click();
+      }
+      function clickEl(el) { el.click(); }
+      function setValue(selector, value, eventName, root) {
+        var el = D(selector, root);
+        el.value = value;
+        var evt = new (w().Event)(eventName || 'input', { bubbles: true });
+        el.dispatchEvent(evt);
+      }
+      function setCheckbox(selector, checked, root) {
+        var el = D(selector, root);
+        if (el.checked !== checked) el.click();
+      }
+      function state() { return w().CS.app.getState(); }
+      function activePlan() { return w().CS.app.getActivePlan(); }
+      function findCourse(code, section) {
+        return state().courses.find(function (c) {
+          return c.code === code && (section === undefined || c.section === section);
+        });
+      }
+      function findCourseById(id) {
+        return state().courses.find(function (c) { return c.id === id; });
+      }
+      function toastText() {
+        var root = d().getElementById('toast-root');
+        return root ? root.textContent : '';
+      }
+      function modalTitle() {
+        var el = d().querySelector('.modal-title');
+        return el ? el.textContent : '';
+      }
+      async function loadApp(clearStorage) {
+        if (clearStorage) localStorage.clear();
+        iframe.src = 'about:blank';
+        await sleep(10);
+        await new Promise(function (resolve) {
+          var done = false;
+          var onload = function () {
+            if (done) return;
+            done = true;
+            iframe.removeEventListener('load', onload);
+            resolve();
+          };
+          iframe.addEventListener('load', onload);
+          iframe.src = '../index.html?_=' + Date.now() + '-' + Math.random().toString(36).slice(2);
+        });
+        await waitFor(function () {
+          return w() && w().CS && w().CS.app && w().CS.app.getState();
+        }, '应用初始化');
+        await sleep(30);
+      }
+      async function loadSample() {
+        click('[data-action="load-sample"]');
+        await waitFor(function () { return state().courses.length === 8; }, '示例数据载入');
+      }
+      async function createNewPlan() {
+        click('[data-action="add-plan"]');
+        await waitFor(function () { return modalTitle() === '新建方案'; }, '新建方案弹窗');
+        click('[data-action="plan-name-ok"]');
+        await waitFor(function () {
+          return !d().querySelector('.modal') && state().plans.some(function (p) {
+            return p.id === state().activePlanId;
+          });
+        }, '新方案创建');
+        return activePlan();
+      }
+      async function addCourseViaForm(opts) {
+        click('[data-action="add-course"]');
+        await waitFor(function () { return modalTitle() === '新增课程'; }, '新增课程弹窗');
+        setValue('#editor-code', opts.code);
+        setValue('#editor-section', opts.section);
+        if (opts.teacher !== undefined) setValue('#editor-teacher', opts.teacher);
+        var meetings = opts.meetings || [];
+        for (var i = 0; i < meetings.length; i++) {
+          if (i > 0) {
+            click('[data-action="editor-add-meeting"]');
+          }
+          var m = meetings[i];
+          setValue('select[data-change="editor-day"][data-index="' + i + '"]', String(m.day), 'change');
+          setValue('input[data-input="editor-time"][data-index="' + i + '"][data-field="start"]', m.start);
+          setValue('input[data-input="editor-time"][data-index="' + i + '"][data-field="end"]', m.end);
+        }
+        if (opts.relatedSearch) {
+          setValue('#editor-related-search', opts.relatedSearch);
+          await sleep(5);
+          var checkbox = D('#editor-related-list input[data-change="editor-related"]:not([checked])');
+          checkbox.click();
+          await sleep(5);
+        }
+        if (opts.direction === 'twoway') {
+          var radio = D('input[name="relation-direction"][value="twoway"]');
+          radio.click();
+        }
+        click('[data-action="editor-save"]');
+        if (opts.expectError) {
+          await waitFor(function () {
+            var err = d().querySelector('#editor-errors');
+            return err && !err.hidden && err.textContent.indexOf(opts.expectError) !== -1;
+          }, '编辑器错误提示');
+        } else {
+          await waitFor(function () { return !d().querySelector('.modal'); }, '课程保存后关闭弹窗');
+        }
+      }
+      function patchDownload() {
+        var win = w();
+        win.__captured = { blob: null, anchor: null };
+        win.URL.createObjectURL = function (blob) {
+          win.__captured.blob = blob;
+          return 'blob:test-download';
+        };
+        win.URL.revokeObjectURL = function () {};
+        win.HTMLAnchorElement.prototype.click = function () {
+          win.__captured.anchor = { download: this.download, href: this.href };
+        };
+      }
+      async function dispatchFile(text, name) {
+        var win = w();
+        var input = d().getElementById('file-input');
+        var file = new win.File([text], name || 'test.json', { type: 'application/json' });
+        var dt = new win.DataTransfer();
+        dt.items.add(file);
+        input.files = dt.files;
+        input.dispatchEvent(new win.Event('change', { bubbles: true }));
+      }
+      async function run(name, fn) {
+        try {
+          await fn();
+          results.push({ name: name, ok: true });
+        } catch (err) {
+          failures.push({ name: name, error: err && err.stack ? err.stack : String(err) });
+          results.push({ name: name, ok: false, error: err && err.message ? err.message : String(err) });
+        }
+      }
+
+      (async function main() {
+        await run('初始空状态与载入示例', async function () {
+          await loadApp(true);
+          eq(state().courses.length, 0);
+          assert(d().querySelector('.tt-empty'), '应显示空课表提示');
+          await loadSample();
+          eq(state().courses.length, 8);
+          eq(state().plans.length, 2);
+          eq(DA('.course-card').length, 8);
+          eq(DA('.plan-tab').length, 2);
+          eq(DA('.course-block').length, 11, '示例数据的时间块数量');
+          eq(DA('.course-block.is-selected').length, 5, '方案 A 的已选时间块数量');
+          includes(D('.plan-tab.is-active').textContent, '方案 A');
+          includes(D('.course-block[data-id="c_cs201_01"]').textContent, 'CS201-01');
+        });
+
+        await run('方案切换、排除时间段与方案对比', async function () {
+          await loadApp(true);
+          await loadSample();
+          var tabs = DA('.plan-tab');
+          tabs[1].click();
+          await waitFor(function () { return activePlan().name === '方案 B'; }, '切换到方案 B');
+          eq(DA('.course-block.is-selected').length, 5);
+          eq(DA('.excluded-block').length, 1, '方案 B 应显示 1 个排除时间段');
+          includes(D('.timetable-title p').textContent, '方案 B');
+
+          click('[data-action="compare-plans"]');
+          await waitFor(function () { return modalTitle() === '方案对比'; }, '方案对比弹窗');
+          eq(DA('.compare-card').length, 2);
+          includes(D('.compare-grid').textContent, '方案 A');
+          includes(D('.compare-grid').textContent, '方案 B');
+          includes(D('.compare-grid').textContent, 'CS201-01');
+          var switchButtons = DA('.compare-card .btn');
+          var target = switchButtons.find(function (b) {
+            return b.textContent.indexOf('切换到此方案') !== -1;
+          });
+          assert(target, '应有切换到其他方案的按钮');
+          target.click();
+          await waitFor(function () {
+            return !d().querySelector('.modal') && activePlan().name === '方案 A';
+          }, '从对比弹窗切换方案');
+        });
+
+        await run('新增课程：多种时间输入、关联搜索与双向关联', async function () {
+          await loadApp(true);
+          await loadSample();
+          await addCourseViaForm({
+            code: 'TEST100',
+            section: '01',
+            teacher: '测试老师',
+            meetings: [
+              { day: 1, start: '800', end: '9:40' },
+              { day: 3, start: '10', end: '11:30' }
+            ],
+            relatedSearch: 'AI101',
+            direction: 'twoway'
+          });
+          var c = findCourse('TEST100', '01');
+          assert(c, '应新增 TEST100-01');
+          eq(c.teacher, '测试老师');
+          eq(c.meetings.length, 2);
+          eq(c.meetings[0].day, 1);
+          eq(c.meetings[0].start, 480);
+          eq(c.meetings[0].end, 580);
+          eq(c.meetings[1].day, 3);
+          eq(c.meetings[1].start, 600);
+          eq(c.meetings[1].end, 690);
+          eq(c.related.length, 1);
+          eq(c.related[0], 'c_ai101_01');
+          var ai = findCourseById('c_ai101_01');
+          assert(ai.related.indexOf(c.id) !== -1, '双向关联应把新课程加入 AI101-01 的关联列表');
+          eq(DA('.course-card').length, 9);
+          eq(DA('.course-block[data-id="' + c.id + '"]').length, 2);
+        });
+
+        await run('模板新建、唯一性与时间校验', async function () {
+          await loadApp(true);
+          await loadSample();
+          click('.course-card[data-course-id="c_cs101_01"] [data-action="template-course"]');
+          await waitFor(function () { return modalTitle() === '以模板新建课程'; }, '模板新建弹窗');
+          eq(D('#editor-code').value, 'CS101');
+          eq(D('#editor-section').value, '01');
+          eq(D('#editor-teacher').value, '张明');
+          eq(DA('select[data-change="editor-day"]').length, 2);
+          setValue('#editor-section', '90');
+          click('[data-action="editor-save"]');
+          await waitFor(function () { return !d().querySelector('.modal'); }, '模板课程保存');
+          var copied = findCourse('CS101', '90');
+          assert(copied, '应保存模板课程 CS101-90');
+          eq(copied.teacher, '张明');
+          eq(copied.meetings.length, 2);
+          eq(copied.meetings[0].day, 1);
+          eq(copied.meetings[1].day, 3);
+
+          // 重复代码+编号
+          click('[data-action="add-course"]');
+          await waitFor(function () { return modalTitle() === '新增课程'; }, '新增课程弹窗');
+          setValue('#editor-code', 'CS101');
+          setValue('#editor-section', '01');
+          click('[data-action="editor-save"]');
+          await waitFor(function () {
+            var err = d().querySelector('#editor-errors');
+            return err && !err.hidden && err.textContent.indexOf('已存在') !== -1;
+          }, '重复课程组合错误提示');
+          click('.modal [data-action="close-modal"]');
+
+          // 非 5 分钟整数倍
+          click('[data-action="add-course"]');
+          await waitFor(function () { return modalTitle() === '新增课程'; }, '新增课程弹窗');
+          setValue('#editor-code', 'TIMEERR');
+          setValue('#editor-section', '01');
+          setValue('input[data-input="editor-time"][data-index="0"][data-field="start"]', '8:03');
+          click('[data-action="editor-save"]');
+          await waitFor(function () {
+            var err = d().querySelector('#editor-errors');
+            return err && !err.hidden && err.textContent.indexOf('5 分钟') !== -1;
+          }, '5 分钟粒度错误提示');
+          click('.modal [data-action="close-modal"]');
+        });
+
+        await run('手动选课：阻止同代码与时间冲突，展示已选列表', async function () {
+          await loadApp(true);
+          await loadSample();
+          var plan = await createNewPlan();
+          eq(plan.selected.length, 0);
+
+          click('.course-block[data-id="c_cs101_01"]');
+          await waitFor(function () { return activePlan().selected.indexOf('c_cs101_01') !== -1; }, '选中 CS101-01');
+          eq(DA('.course-block.is-selected').length, 2);
+          click('.course-block[data-id="c_cs101_01"]');
+          await waitFor(function () { return activePlan().selected.length === 0; }, '取消选中 CS101-01');
+
+          click('.course-block[data-id="c_cs101_01"]');
+          await waitFor(function () { return activePlan().selected.indexOf('c_cs101_01') !== -1; }, '再次选中 CS101-01');
+          click('.course-block[data-id="c_cs101_02"]');
+          await sleep(10);
+          assert(toastText().indexOf('同一课程代码') !== -1, '应提示同一课程代码不可选：' + toastText());
+          assert(activePlan().selected.indexOf('c_cs101_02') === -1, '同代码课程不应被选中');
+
+          // 新建一门与 CS101-01 时间重叠的课程，再尝试选择
+          await addCourseViaForm({
+            code: 'CONF',
+            section: '01',
+            teacher: '冲突测试',
+            meetings: [{ day: 1, start: '08:00', end: '09:40' }]
+          });
+          var conf = findCourse('CONF', '01');
+          assert(conf);
+          assert(d().querySelector('.course-block[data-id="' + conf.id + '"]'), '冲突课程应显示在课表上');
+          click('.course-block[data-id="' + conf.id + '"]');
+          await sleep(10);
+          includes(toastText(), '时间冲突');
+          assert(activePlan().selected.indexOf(conf.id) === -1, '时间冲突课程不应被选中');
+
+          click('[data-action="sidebar-tab"][data-tab="selected"]');
+          await sleep(10);
+          eq(DA('.selected-card').length, 1);
+          includes(D('.selected-card').textContent, 'CS101');
+          includes(D('.selected-card').textContent, '01');
+          includes(D('.selected-summary .summary-title').textContent, '当前方案有效');
+        });
+
+        await run('验证方案：关联课程提醒与通过', async function () {
+          await loadApp(true);
+          await loadSample();
+          await createNewPlan();
+          click('.course-block[data-id="c_cs201_01"]');
+          await waitFor(function () { return activePlan().selected.indexOf('c_cs201_01') !== -1; }, '选中 CS201-01');
+          includes(D('.plan-summary').textContent, '待处理');
+          click('.header-actions [data-action="validate-plan"]');
+          await waitFor(function () { return modalTitle() === '验证当前方案'; }, '验证弹窗');
+          assert(D('.modal').querySelector('.validation-list'), '应列出验证问题');
+          includes(D('.modal').querySelector('.validation-list').textContent, 'CS201L');
+          click('.modal [data-action="close-modal"]');
+
+          click('.course-block[data-id="c_cs201l_1"]');
+          await waitFor(function () {
+            return activePlan().selected.indexOf('c_cs201l_1') !== -1;
+          }, '选中关联课程 CS201L-L1');
+          assert(w().CS.app.getActivePlan().selected.length === 2);
+          click('.header-actions [data-action="validate-plan"]');
+          await waitFor(function () { return modalTitle() === '验证当前方案'; }, '验证弹窗');
+          includes(D('.modal .result-banner.ok').textContent, '方案有效');
+          click('.modal [data-action="close-modal"]');
+        });
+
+        await run('自动生成：强制关联计入目标数、必选、排除时间段、应用与新方案', async function () {
+          await loadApp(true);
+          await loadSample();
+          await createNewPlan();
+
+          click('.header-actions [data-action="auto-generate"]');
+          await waitFor(function () { return modalTitle() === '自动生成选课方案'; }, '自动生成弹窗');
+          setValue('#auto-target', '1');
+          setCheckbox('input[data-change="auto-required"][data-code="CS201"]', true);
+          click('[data-action="auto-solve"]');
+          await waitFor(function () {
+            return d().querySelector('#auto-result .result-banner.bad');
+          }, '目标数不足时应报告不可行');
+          includes(D('#auto-result').textContent, '没有找到可行方案');
+
+          setValue('#auto-target', '4');
+          setCheckbox('input[data-change="auto-required"][data-code="CS101"]', true);
+          click('[data-action="auto-add-slot"]');
+          setValue('select[data-change="auto-day"][data-index="0"]', '5', 'change');
+          setValue('input[data-input="auto-time"][data-index="0"][data-field="start"]', '08:00');
+          setValue('input[data-input="auto-time"][data-index="0"][data-field="end"]', '10:00');
+          click('[data-action="auto-solve"]');
+          await waitFor(function () {
+            return d().querySelector('#auto-result .result-banner.ok');
+          }, '应找到可行方案');
+          eq(DA('#auto-result .result-item').length, 4);
+          click('[data-action="auto-apply-current"]');
+          await waitFor(function () { return !d().querySelector('.modal'); }, '应用生成方案到当前');
+          var plan = activePlan();
+          eq(plan.selected.length, 4);
+          assert(w().CS.model.validatePlan(state().courses, plan).ok, '应用后的方案应通过验证');
+          assert(plan.selected.some(function (id) { return findCourseById(id).code === 'CS101'; }));
+          assert(plan.selected.some(function (id) { return findCourseById(id).code === 'CS201'; }));
+          assert(plan.selected.some(function (id) { return findCourseById(id).code === 'CS201L'; }));
+          eq(plan.autoGen.targetCount, 4);
+          eq(plan.autoGen.excludedSlots.length, 1);
+          eq(plan.autoGen.excludedSlots[0].day, 5);
+          eq(DA('.excluded-block').length, 1);
+
+          // 另存为新方案
+          var planCountBefore = state().plans.length;
+          click('.header-actions [data-action="auto-generate"]');
+          await waitFor(function () { return modalTitle() === '自动生成选课方案'; }, '自动生成弹窗');
+          eq(D('#auto-target').value, '4');
+          assert(D('input[data-change="auto-required"][data-code="CS101"]').checked);
+          click('[data-action="auto-solve"]');
+          await waitFor(function () { return d().querySelector('#auto-result .result-banner.ok'); }, '再次生成');
+          click('[data-action="auto-apply-new"]');
+          await waitFor(function () { return !d().querySelector('.modal'); }, '另存为新方案');
+          eq(state().plans.length, planCountBefore + 1);
+          eq(activePlan().selected.length, 4);
+          assert(w().CS.model.validatePlan(state().courses, activePlan()).ok);
+        });
+
+        await run('编辑课程：已选方案的同代码冲突阻止与普通修改', async function () {
+          await loadApp(true);
+          await loadSample();
+          click('.course-card[data-course-id="c_ma101_01"] [data-action="edit-course"]');
+          await waitFor(function () { return modalTitle() === '编辑课程'; }, '编辑课程弹窗');
+          eq(D('#editor-code').value, 'MA101');
+          setValue('#editor-code', 'CS101');
+          setValue('#editor-section', '99');
+          click('[data-action="editor-save"]');
+          await waitFor(function () {
+            var err = d().querySelector('#editor-errors');
+            return err && !err.hidden && err.textContent.indexOf('同一课程代码') !== -1;
+          }, '编辑导致已选方案同代码冲突时应阻止');
+          assert(d().querySelector('.modal'), '编辑弹窗应保留');
+          setValue('#editor-code', 'MA102');
+          setValue('#editor-section', '01');
+          click('[data-action="editor-save"]');
+          await waitFor(function () { return !d().querySelector('.modal'); }, '普通编辑保存');
+          assert(findCourse('MA102', '01'), '应保存修改后的课程代码');
+          assert(!findCourse('MA101', '01'), '旧代码不应残留');
+          eq(findCourse('MA102', '01').teacher, '王芳');
+          assert(w().CS.model.validatePlan(state().courses, state().plans[0]).ok);
+          assert(w().CS.model.validatePlan(state().courses, state().plans[1]).ok);
+        });
+
+        await run('删除课程：级联清理关联与已选列表', async function () {
+          await loadApp(true);
+          await loadSample();
+          click('.course-card[data-course-id="c_cs201l_1"] [data-action="delete-course"]');
+          await waitFor(function () { return modalTitle() === '删除课程'; }, '删除课程确认');
+          click('[data-action="confirm-ok"]');
+          await waitFor(function () { return !findCourseById('c_cs201l_1'); }, '课程删除');
+          var cs201 = findCourseById('c_cs201_01');
+          eq(cs201.related.indexOf('c_cs201l_1'), -1);
+          assert(!state().plans[0].selected.some(function (id) { return id === 'c_cs201l_1'; }));
+          assert(!w().CS.model.validatePlan(state().courses, state().plans[0]).ok, '删除关联候选后方案应验证失败');
+        });
+
+        await run('保存与打开本地文件（多方案）、非法文件拒绝与本地持久化', async function () {
+          await loadApp(true);
+          await loadSample();
+          patchDownload();
+          click('.header-actions [data-action="save-file"]');
+          await waitFor(function () { return w().__captured && w().__captured.blob; }, '捕获导出的 Blob');
+          assert(w().__captured.anchor, '应触发下载');
+          includes(w().__captured.anchor.download, '.json');
+          var text = await w().__captured.blob.text();
+          var parsed = JSON.parse(text);
+          eq(parsed.format, 'course-selection');
+          eq(parsed.version, 1);
+          eq(parsed.courses.length, 8);
+          eq(parsed.plans.length, 2);
+          assert(parsed.savedAt, '应包含保存时间');
+
+          await createNewPlan();
+          eq(state().plans.length, 3);
+          await dispatchFile(text, 'roundtrip.json');
+          await waitFor(function () { return modalTitle() === '打开本地文件'; }, '打开文件确认弹窗');
+          includes(D('.modal').textContent, 'roundtrip.json');
+          click('[data-action="confirm-ok"]');
+          await waitFor(function () {
+            return !d().querySelector('.modal') && state().plans.length === 2;
+          }, '导入后恢复两个方案');
+          eq(state().courses.length, 8);
+          eq(activePlan().name, '方案 A');
+
+          var before = JSON.stringify(state());
+          await dispatchFile('{ this is not json', 'bad.json');
+          await waitFor(function () { return modalTitle() === '无法打开文件'; }, '非法文件错误弹窗');
+          click('.modal [data-action="close-modal"]');
+          eq(JSON.stringify(state()), before, '非法文件不应改变当前数据');
+
+          await loadApp(false);
+          eq(state().courses.length, 8);
+          eq(state().plans.length, 2);
+          eq(activePlan().name, '方案 A');
+        });
+
+        var passCount = results.filter(function (r) { return r.ok; }).length;
+        var summary = document.getElementById('summary');
+        summary.textContent = 'e2e tests: ' + passCount + '/' + results.length + ' passed' +
+          (failures.length ? ' — ' + failures.length + ' FAILED' : ' — ALL PASS');
+        summary.style.color = failures.length ? '#b91c1c' : '#059669';
+        var lines = results.map(function (r) {
+          return (r.ok ? 'PASS ' : 'FAIL ') + r.name + (r.ok ? '' : ' — ' + r.error);
+        });
+        failures.forEach(function (f) {
+          lines.push('--- ' + f.name + ' ---\n' + f.error);
+        });
+        document.getElementById('results').textContent = lines.join('\n');
+        window.__E2E_DONE__ = true;
+      })().catch(function (err) {
+        document.getElementById('summary').textContent = 'e2e runner crashed: ' + (err && err.stack ? err.stack : err);
+        window.__E2E_DONE__ = true;
+      });
+    })();
+  </script>
+</body>
+</html>

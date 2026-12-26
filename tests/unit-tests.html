@@ -1,0 +1,645 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <title>unit tests</title>
+  <style>
+    body { font-family: Consolas, monospace; margin: 20px; }
+    #results { white-space: pre-wrap; }
+    .pass { color: #059669; }
+    .fail { color: #b91c1c; font-weight: bold; }
+  </style>
+</head>
+<body>
+  <h1 id="summary">running...</h1>
+  <pre id="results"></pre>
+  <script src="../assets/js/time.js"></script>
+  <script src="../assets/js/model.js"></script>
+  <script src="../assets/js/solver.js"></script>
+  <script src="../assets/js/store.js"></script>
+  <script>
+    /* global window, document, CS */
+    (function () {
+      'use strict';
+      var T = CS.time;
+      var M = CS.model;
+      var S = CS.store;
+      var results = [];
+      var failures = [];
+
+      function assert(cond, message) {
+        if (!cond) throw new Error(message || '断言失败');
+      }
+      function eq(actual, expected, message) {
+        if (actual !== expected) {
+          throw new Error((message || '') + ' 期望 ' + JSON.stringify(expected) +
+            '，实际 ' + JSON.stringify(actual));
+        }
+      }
+      function includes(text, needle, message) {
+        if (String(text).indexOf(needle) === -1) {
+          throw new Error((message || '') + ' 期望包含“' + needle + '”，实际：' + text);
+        }
+      }
+      function deepEq(actual, expected, message) {
+        var a = JSON.stringify(actual);
+        var b = JSON.stringify(expected);
+        if (a !== b) throw new Error((message || '') + ' 期望 ' + b + '，实际 ' + a);
+      }
+      function test(name, fn) {
+        try {
+          fn();
+          results.push({ name: name, ok: true });
+        } catch (err) {
+          failures.push({ name: name, error: err && err.stack ? err.stack : String(err) });
+          results.push({ name: name, ok: false, error: err && err.message ? err.message : String(err) });
+        }
+      }
+
+      function mt(day, start, end) { return { day: day, start: start, end: end }; }
+      function course(id, code, section, meetings, related, teacher) {
+        return {
+          id: id,
+          code: code,
+          section: section,
+          teacher: teacher === undefined ? '' : teacher,
+          meetings: meetings || [],
+          related: related || []
+        };
+      }
+      var TM = { day: 1, start: 480, end: 580 };
+
+      /* ================= 时间解析 ================= */
+      test('时间：常见合法写法', function () {
+        var cases = {
+          '8:00': 480, '08:00': 480, '8：00': 480, '0800': 480, '800': 480, '8': 480,
+          '8时': 480, '8点': 480, '8点半': 510, '8点30分': 510, '8点整': 480,
+          '8:5': 485, '8pm': 1200, '8:30 pm': 1230, '12am': 0, '12pm': 720,
+          '上午8点': 480, '下午3点30分': 930, '晚上8点': 1200,
+          '24:00': 1440, '0000': 0, '０８：００': 480
+        };
+        Object.keys(cases).forEach(function (input) {
+          var parsed = T.parseTimeInput(input);
+          assert(parsed.ok, '应为合法时间：' + input + '，错误：' + parsed.error);
+          eq(parsed.minutes, cases[input], '解析 ' + input);
+        });
+      });
+
+      test('时间：非法写法与 5 分钟粒度', function () {
+        ['8:03', '25:00', '8:60', '8:75', 'abc', '', '24:30', '8:00-9:00', '8.30'].forEach(function (input) {
+          var parsed = T.parseTimeInput(input);
+          assert(!parsed.ok, '应为非法时间：' + input);
+        });
+        includes(T.parseTimeInput('8:03').error, '5 分钟');
+        assert(T.isValidTimeMinutes(485));
+        assert(!T.isValidTimeMinutes(483));
+        assert(T.isValidTimeMinutes(1440));
+        assert(!T.isValidTimeMinutes(1445));
+        eq(T.formatMinutes(0), '00:00');
+        eq(T.formatMinutes(485), '08:05');
+        eq(T.formatMinutes(1440), '24:00');
+        eq(T.formatMinutes(9999), '');
+      });
+
+      /* ================= 冲突与数据校验 ================= */
+      test('时间冲突：相邻不冲突、重叠冲突、不同天不冲突', function () {
+        var a = course('a', 'A', '01', [mt(1, 480, 600)]);
+        var b = course('b', 'B', '01', [mt(1, 600, 720)]);
+        var c = course('c', 'C', '01', [mt(1, 590, 700)]);
+        var d = course('d', 'D', '01', [mt(2, 480, 600)]);
+        assert(!M.meetingsConflict(a, b), '首尾相接不应冲突');
+        assert(M.meetingsConflict(a, c), '重叠应冲突');
+        assert(!M.meetingsConflict(a, d), '不同天不冲突');
+        eq(M.findMeetingConflicts(a, c)[0].start, 590);
+        eq(M.findMeetingConflicts(a, c)[0].end, 600);
+      });
+
+      test('数据校验：时间段自身的合法性', function () {
+        deepEq(M.validateMeetingsData([mt(1, 480, 580)]), []);
+        assert(M.validateMeetingsData([]).length > 0);
+        assert(M.validateMeetingsData([mt(8, 480, 580)]).length > 0);
+        assert(M.validateMeetingsData([mt(1, 580, 580)]).length > 0);
+        assert(M.validateMeetingsData([mt(1, 481, 580)]).length > 0);
+        assert(M.validateMeetingsData([mt(1, 480, 580), mt(1, 500, 600)]).length > 0);
+        deepEq(M.validateMeetingsData([mt(1, 480, 580), mt(3, 480, 580)]), []);
+      });
+
+      test('课程校验：唯一组合、关联存在性、同代码关联、空老师', function () {
+        var a = course('a', 'CS101', '01', [mt(1, 480, 580)], []);
+        var b = course('b', 'CS101', '02', [mt(2, 480, 580)], []);
+        var c = course('c', 'CS102', '01', [mt(3, 480, 580)], ['a']);
+        var all = [a, b, c];
+        deepEq(M.validateCourseData(a, all), []);
+        var dup = course('a2', 'CS101', '01', [mt(4, 480, 580)], []);
+        assert(M.validateCourseData(dup, all).some(function (m) { return m.indexOf('已存在') !== -1; }));
+        var missing = course('d', 'CS103', '01', [mt(5, 480, 580)], ['nope']);
+        assert(M.validateCourseData(missing, all).some(function (m) { return m.indexOf('不存在') !== -1; }));
+        var self = course('e', 'CS103', '01', [mt(5, 480, 580)], ['e']);
+        assert(M.validateCourseData(self, all).some(function (m) { return m.indexOf('自己') !== -1; }));
+        var sameCode = course('f', 'CS101', '03', [mt(5, 480, 580)], ['b']);
+        assert(M.validateCourseData(sameCode, all).some(function (m) { return m.indexOf('同一课程代码') !== -1; }));
+        var emptyTeacher = course('g', 'CS103', '01', [mt(5, 480, 580)], [], '');
+        deepEq(M.validateCourseData(emptyTeacher, all), []);
+      });
+
+      test('选择阻止：时间冲突、同一课程代码、自由课程', function () {
+        var a = course('a', 'A', '01', [mt(1, 480, 600)], []);
+        var a2 = course('a2', 'A', '02', [mt(3, 480, 600)], []);
+        var b = course('b', 'B', '01', [mt(1, 590, 660)], []);
+        var c = course('c', 'C', '01', [mt(1, 600, 660)], []);
+        var courses = [a, a2, b, c];
+        var blockers = M.selectionBlockers('b', ['a'], courses);
+        assert(blockers.blocked);
+        eq(blockers.timeConflicts.length, 1);
+        eq(blockers.sameCode.length, 0);
+        blockers = M.selectionBlockers('a2', ['a'], courses);
+        assert(blockers.blocked);
+        eq(blockers.sameCode.length, 1);
+        blockers = M.selectionBlockers('c', ['a'], courses);
+        assert(!blockers.blocked);
+        deepEq(blockers.timeConflicts, []);
+      });
+
+      test('方案校验：自由选择、同代码重复、时间冲突', function () {
+        var a = course('a', 'A', '01', [mt(1, 480, 600)], []);
+        var a2 = course('a2', 'A', '02', [mt(2, 480, 600)], []);
+        var b = course('b', 'B', '01', [mt(1, 590, 660)], []);
+        var courses = [a, a2, b];
+        assert(M.validatePlan(courses, { selected: ['a'] }).ok);
+        var dup = M.validatePlan(courses, { selected: ['a', 'a2'] });
+        assert(!dup.ok && dup.errors.some(function (m) { return m.indexOf('多个编号') !== -1; }));
+        var conflict = M.validatePlan(courses, { selected: ['a', 'b'] });
+        assert(!conflict.ok && conflict.errors.some(function (m) { return m.indexOf('时间冲突') !== -1; }));
+        var missing = M.validatePlan(courses, { selected: ['a', 'nope'] });
+        assert(!missing.ok && missing.errors.some(function (m) { return m.indexOf('不存在') !== -1; }));
+      });
+
+      test('方案校验：关联课程按代码分组且必须从候选中恰好选一个', function () {
+        var b1 = course('b1', 'B', '01', [mt(2, 480, 500)], []);
+        var b2 = course('b2', 'B', '02', [mt(3, 480, 500)], []);
+        var c1 = course('c1', 'C', '01', [mt(4, 480, 500)], []);
+        var a = course('a', 'A', '01', [mt(1, 480, 500)], ['b1', 'b2', 'c1']);
+        var courses = [a, b1, b2, c1];
+
+        assert(M.validatePlan(courses, { selected: ['a', 'b1', 'c1'] }).ok);
+        assert(M.validatePlan(courses, { selected: ['a', 'b2', 'c1'] }).ok);
+        var oneMissing = M.validatePlan(courses, { selected: ['a', 'b1'] });
+        assert(!oneMissing.ok && oneMissing.errors.some(function (m) { return m.indexOf('课程代码 C') !== -1; }));
+        var none = M.validatePlan(courses, { selected: ['a'] });
+        assert(!none.ok && none.errors.filter(function (m) { return m.indexOf('恰好') !== -1; }).length === 2);
+        // 选了同一代码但不在关联候选中的编号，也应判为关联未满足
+        var b3 = course('b3', 'B', '03', [mt(5, 480, 500)], []);
+        courses.push(b3);
+        var wrongSection = M.validatePlan(courses, { selected: ['a', 'b3', 'c1'] });
+        assert(!wrongSection.ok && wrongSection.errors.some(function (m) { return m.indexOf('课程代码 B') !== -1; }));
+      });
+
+      test('方案校验：同一关联代码选了两个编号时报错', function () {
+        var b1 = course('b1', 'B', '01', [mt(2, 480, 500)], []);
+        var b2 = course('b2', 'B', '02', [mt(3, 480, 500)], []);
+        var a = course('a', 'A', '01', [mt(1, 480, 500)], ['b1', 'b2']);
+        var res = M.validatePlan([a, b1, b2], { selected: ['a', 'b1', 'b2'] });
+        assert(!res.ok);
+        assert(res.errors.some(function (m) { return m.indexOf('恰好选择 1 个') !== -1; }));
+      });
+
+      test('方案校验：双向关联互相要求', function () {
+        var a = course('a', 'A', '01', [mt(1, 480, 500)], ['b']);
+        var b = course('b', 'B', '01', [mt(2, 480, 500)], ['a']);
+        var courses = [a, b];
+        assert(M.validatePlan(courses, { selected: ['a', 'b'] }).ok);
+        assert(!M.validatePlan(courses, { selected: ['a'] }).ok);
+        assert(!M.validatePlan(courses, { selected: ['b'] }).ok);
+      });
+
+      /* ================= 存储 / 项目文件校验 ================= */
+      test('项目文件：示例数据合法、可序列化往返', function () {
+        var sample = S.createSampleProject();
+        var res = S.validateProjectData(sample);
+        assert(res.ok, res.errors.join('；'));
+        eq(res.project.courses.length, 8);
+        eq(res.project.plans.length, 2);
+        var text = S.projectToText(res.project);
+        var round = S.parseProjectText(text);
+        assert(round.ok, round.errors.join('；'));
+        eq(round.project.courses.length, 8);
+        eq(round.project.plans.length, 2);
+        eq(round.project.plans[0].name, '方案 A');
+        eq(round.project.plans[0].selected.length, 4);
+      });
+
+      test('示例数据：方案 A 只有同代码课程被阻止选择', function () {
+        var sample = S.validateProjectData(S.createSampleProject()).project;
+        var plan = sample.plans[0];
+        var blocked = sample.courses.filter(function (c) {
+          return M.selectionBlockers(c.id, plan.selected, sample.courses).blocked;
+        }).map(function (c) { return M.courseLabel(c); }).sort();
+        deepEq(blocked, ['CS101-02', 'CS201L-L2']);
+        assert(M.validatePlan(sample.courses, plan).ok);
+        var planB = sample.plans[1];
+        var blockedB = sample.courses.filter(function (c) {
+          return M.selectionBlockers(c.id, planB.selected, sample.courses).blocked;
+        }).map(function (c) { return M.courseLabel(c); }).sort();
+        deepEq(blockedB, ['CS101-01', 'CS201L-L1']);
+        assert(M.validatePlan(sample.courses, planB).ok);
+      });
+
+      test('项目文件：拒绝非法 JSON / 格式 / 版本 / 结构', function () {
+        assert(!S.parseProjectText('{bad json').ok);
+        assert(!S.validateProjectData({ format: 'x', version: 1, courses: [], plans: [] }).ok);
+        assert(!S.validateProjectData({ format: 'course-selection', version: 99, courses: [], plans: [] }).ok);
+        assert(!S.validateProjectData({ format: 'course-selection', version: 1, courses: 'x', plans: [] }).ok);
+        assert(!S.validateProjectData(null).ok);
+      });
+
+      test('项目文件：课程数据校验', function () {
+        var sample = S.createSampleProject();
+        var missingRelated = JSON.parse(JSON.stringify(sample));
+        missingRelated.courses[4].related = ['nope'];
+        var res = S.validateProjectData(missingRelated);
+        assert(!res.ok && res.errors.some(function (m) { return m.indexOf('关联课程不存在') !== -1; }));
+
+        var dupKey = JSON.parse(JSON.stringify(sample));
+        dupKey.courses[1].section = '01';
+        var res2 = S.validateProjectData(dupKey);
+        assert(!res2.ok && res2.errors.some(function (m) { return m.indexOf('已存在') !== -1; }));
+
+        var badMeeting = JSON.parse(JSON.stringify(sample));
+        badMeeting.courses[0].meetings[0].start = 481;
+        var res3 = S.validateProjectData(badMeeting);
+        assert(!res3.ok && res3.errors.length > 0);
+      });
+
+      test('项目文件：方案校验与多方案规则', function () {
+        var sample = S.createSampleProject();
+        // 同一代码选多个编号：所有场景都拒绝
+        var dup = JSON.parse(JSON.stringify(sample));
+        dup.plans[0].selected.push('c_cs101_02');
+        var res = S.validateProjectData(dup);
+        assert(!res.ok && res.errors.some(function (m) { return m.indexOf('同一课程代码') !== -1; }));
+
+        // 允许打开含时间冲突的方案，由“验证方案”提示
+        var timed = JSON.parse(JSON.stringify(sample));
+        timed.courses.push({
+          id: 'c_conflict', code: 'ZZ999', section: '01', teacher: '',
+          meetings: [{ day: 1, start: 500, end: 620 }], related: []
+        });
+        timed.plans[0].selected.push('c_conflict');
+        var res2 = S.validateProjectData(timed);
+        assert(res2.ok, res2.errors.join('；'));
+        assert(!M.validatePlan(res2.project.courses, res2.project.plans[0]).ok);
+
+        // 允许打开未满足关联的方案（手动选择时只提醒）
+        var relatedMissing = JSON.parse(JSON.stringify(sample));
+        relatedMissing.plans[0].selected = ['c_cs201_01'];
+        var res3 = S.validateProjectData(relatedMissing);
+        assert(res3.ok, res3.errors.join('；'));
+        assert(!M.validatePlan(res3.project.courses, res3.project.plans[0]).ok);
+
+        // 方案重名
+        var dupName = JSON.parse(JSON.stringify(sample));
+        dupName.plans[1].name = dupName.plans[0].name;
+        assert(!S.validateProjectData(dupName).ok);
+
+        // 空方案数组 → 自动补一个默认方案
+        var noPlans = { format: 'course-selection', version: 1, courses: [], plans: [], activePlanId: null };
+        var res4 = S.validateProjectData(noPlans);
+        assert(res4.ok);
+        eq(res4.project.plans.length, 1);
+
+        // 自动生成配置非法值
+        var badAuto = JSON.parse(JSON.stringify(sample));
+        badAuto.plans[0].autoGen.excludedSlots = [{ day: 1, start: 481, end: 500 }];
+        assert(!S.validateProjectData(badAuto).ok);
+        var badTarget = JSON.parse(JSON.stringify(sample));
+        badTarget.plans[0].autoGen.targetCount = 0;
+        assert(!S.validateProjectData(badTarget).ok);
+      });
+
+      test('项目文件：方案引用不存在的课程 / 无效老师类型', function () {
+        var sample = S.createSampleProject();
+        var badRef = JSON.parse(JSON.stringify(sample));
+        badRef.plans[0].selected.push('nope');
+        assert(!S.validateProjectData(badRef).ok);
+        var badTeacher = JSON.parse(JSON.stringify(sample));
+        badTeacher.courses[0].teacher = 123;
+        assert(!S.validateProjectData(badTeacher).ok);
+      });
+
+      /* ================= 自动生成求解器 ================= */
+      function codesOf(selected, courses) {
+        var map = new Map(courses.map(function (c) { return [c.id, c]; }));
+        return selected.map(function (id) { return map.get(id).code; }).sort();
+      }
+
+      test('求解器：基础可行与必选课程', function () {
+        var a = course('a', 'A', '01', [mt(1, 480, 580)], []);
+        var b = course('b', 'B', '01', [mt(2, 480, 580)], []);
+        var c = course('c', 'C', '01', [mt(3, 480, 580)], []);
+        var courses = [a, b, c];
+        var res = CS.solver.solve(courses, { targetCount: 2, requiredCodes: ['A'], excludedSlots: [] });
+        eq(res.status, 'found');
+        eq(res.selected.length, 2);
+        assert(res.selected.indexOf('a') !== -1);
+        assert(M.validatePlan(courses, { selected: res.selected }).ok);
+        var res2 = CS.solver.solve(courses, { targetCount: 1, requiredCodes: ['A'], excludedSlots: [] });
+        eq(res2.status, 'found');
+        eq(res2.selected[0], 'a');
+      });
+
+      test('求解器：目标数包含关联约束带出的课程', function () {
+        var a = course('a', 'A', '01', [mt(1, 480, 580)], ['b']);
+        var b = course('b', 'B', '01', [mt(2, 480, 580)], []);
+        var courses = [a, b];
+        var res = CS.solver.solve(courses, { targetCount: 2, requiredCodes: ['A'], excludedSlots: [] });
+        eq(res.status, 'found');
+        deepEq(codesOf(res.selected, courses), ['A', 'B']);
+        var res2 = CS.solver.solve(courses, { targetCount: 1, requiredCodes: ['A'], excludedSlots: [] });
+        eq(res2.status, 'infeasible');
+        var res3 = CS.solver.solve(courses, { targetCount: 1, requiredCodes: [], excludedSlots: [] });
+        eq(res3.status, 'found');
+        assert(res3.selected.indexOf('b') !== -1);
+      });
+
+      test('求解器：关联候选限定了具体编号', function () {
+        var b1 = course('b1', 'B', '01', [mt(2, 480, 500)], []);
+        var b2 = course('b2', 'B', '02', [mt(3, 480, 500)], []);
+        var a = course('a', 'A', '01', [mt(1, 480, 500)], ['b1']);
+        var courses = [a, b1, b2];
+        var res = CS.solver.solve(courses, { targetCount: 2, requiredCodes: ['A'], excludedSlots: [] });
+        eq(res.status, 'found');
+        deepEq(res.selected.slice().sort(), ['a', 'b1']);
+      });
+
+      test('求解器：关联同一代码有多个候选时选一个', function () {
+        var b1 = course('b1', 'B', '01', [mt(2, 480, 500)], []);
+        var b2 = course('b2', 'B', '02', [mt(3, 480, 500)], []);
+        var a = course('a', 'A', '01', [mt(1, 480, 500)], ['b1', 'b2']);
+        var courses = [a, b1, b2];
+        var res = CS.solver.solve(courses, { targetCount: 2, requiredCodes: ['A'], excludedSlots: [] });
+        eq(res.status, 'found');
+        assert(res.selected.indexOf('b1') !== -1 || res.selected.indexOf('b2') !== -1);
+        assert(M.validatePlan(courses, { selected: res.selected }).ok);
+      });
+
+      test('求解器：多个关联代码都要满足', function () {
+        var b = course('b', 'B', '01', [mt(2, 480, 500)], []);
+        var c = course('c', 'C', '01', [mt(3, 480, 500)], []);
+        var a = course('a', 'A', '01', [mt(1, 480, 500)], ['b', 'c']);
+        var courses = [a, b, c];
+        eq(CS.solver.solve(courses, { targetCount: 3, requiredCodes: ['A'], excludedSlots: [] }).status, 'found');
+        eq(CS.solver.solve(courses, { targetCount: 2, requiredCodes: ['A'], excludedSlots: [] }).status, 'infeasible');
+      });
+
+      test('求解器：双向关联互相强制', function () {
+        var a = course('a', 'A', '01', [mt(1, 480, 500)], ['b']);
+        var b = course('b', 'B', '01', [mt(2, 480, 500)], ['a']);
+        var courses = [a, b];
+        var res = CS.solver.solve(courses, { targetCount: 2, requiredCodes: ['A'], excludedSlots: [] });
+        eq(res.status, 'found');
+        eq(res.selected.length, 2);
+        eq(CS.solver.solve(courses, { targetCount: 1, requiredCodes: ['A'], excludedSlots: [] }).status, 'infeasible');
+      });
+
+      test('求解器：排除时间段与时间冲突', function () {
+        var x1 = course('x1', 'X', '01', [mt(2, 480, 580)], []);
+        var x2 = course('x2', 'X', '02', [mt(3, 480, 580)], []);
+        var courses = [x1, x2];
+        var res = CS.solver.solve(courses, {
+          targetCount: 1, requiredCodes: ['X'],
+          excludedSlots: [{ day: 2, start: 480, end: 600 }]
+        });
+        eq(res.status, 'found');
+        eq(res.selected[0], 'x2');
+
+        var p = course('p', 'P', '01', [mt(1, 480, 580)], []);
+        var q = course('q', 'Q', '01', [mt(1, 540, 620)], []);
+        var r = course('r', 'R', '01', [mt(2, 540, 620)], []);
+        var res2 = CS.solver.solve([p, q, r], { targetCount: 2, requiredCodes: [], excludedSlots: [] });
+        eq(res2.status, 'found');
+        assert(M.validatePlan([p, q, r], { selected: res2.selected }).ok);
+        var res3 = CS.solver.solve([p, q], { targetCount: 2, requiredCodes: [], excludedSlots: [] });
+        eq(res3.status, 'infeasible');
+      });
+
+      test('求解器：输入错误', function () {
+        var a = course('a', 'A', '01', [mt(1, 480, 580)], []);
+        eq(CS.solver.solve([], { targetCount: 1, requiredCodes: [], excludedSlots: [] }).status, 'error');
+        eq(CS.solver.solve([a], { targetCount: 0, requiredCodes: [], excludedSlots: [] }).status, 'error');
+        eq(CS.solver.solve([a], { targetCount: 2, requiredCodes: [], excludedSlots: [] }).status, 'error');
+        eq(CS.solver.solve([a], { targetCount: 1, requiredCodes: ['Z'], excludedSlots: [] }).status, 'error');
+        eq(CS.solver.solve([a], { targetCount: 1, requiredCodes: [], excludedSlots: [{ day: 1, start: 483, end: 500 }] }).status, 'error');
+      });
+
+      test('求解器：目标数小于必选代码数量', function () {
+        var a = course('a', 'A', '01', [mt(1, 480, 580)], []);
+        var b = course('b', 'B', '01', [mt(2, 480, 580)], []);
+        eq(CS.solver.solve([a, b], { targetCount: 1, requiredCodes: ['A', 'B'], excludedSlots: [] }).status, 'error');
+      });
+
+      test('求解器：必选与关联冲突时不可行', function () {
+        // A 可选 b1 或 b2，A 与 b1 冲突、与 b2 不冲突
+        var a = course('a', 'A', '01', [mt(1, 480, 580)], ['b1', 'b2']);
+        var b1 = course('b1', 'B', '01', [mt(1, 540, 620)], []);
+        var b2 = course('b2', 'B', '02', [mt(2, 540, 620)], []);
+        var c = course('c', 'C', '01', [mt(3, 480, 580)], []);
+        var res = CS.solver.solve([a, b1, b2], { targetCount: 2, requiredCodes: ['A'], excludedSlots: [] });
+        eq(res.status, 'found');
+        deepEq(res.selected.slice().sort(), ['a', 'b2']);
+        // 若所有 B 候选都与 A 冲突，则不可行
+        var b2conflict = course('b2x', 'B', '03', [mt(1, 540, 620)], []);
+        var a2 = course('a', 'A', '01', [mt(1, 480, 580)], ['b1', 'b2x']);
+        res = CS.solver.solve([a2, b1, b2conflict], { targetCount: 2, requiredCodes: ['A'], excludedSlots: [] });
+        eq(res.status, 'infeasible');
+      });
+
+      /* ================= 求解器 vs 暴力枚举 ================= */
+      function mulberry32(seed) {
+        var a = seed >>> 0;
+        return function () {
+          a |= 0; a = (a + 0x6D2B79F5) | 0;
+          var t = Math.imul(a ^ (a >>> 15), 1 | a);
+          t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+          return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        };
+      }
+      function pick(rng, arr) { return arr[Math.floor(rng() * arr.length)]; }
+
+      function randomInstance(rng) {
+        var codeCount = 1 + Math.floor(rng() * 4);
+        var codeList = [];
+        var courses = [];
+        var secCounts = [];
+        for (var i = 0; i < codeCount; i++) {
+          var code = 'C' + i;
+          codeList.push(code);
+          var sectionCount = 1 + Math.floor(rng() * 3);
+          secCounts.push(sectionCount);
+          var days = [1, 2, 3];
+          for (var s = 0; s < sectionCount; s++) {
+            var meetings = [];
+            var meetingCount = 1 + Math.floor(rng() * 2);
+            for (var m = 0; m < meetingCount; m++) {
+              var day = days[(m + s + i) % days.length];
+              var start = 8 * 60 + Math.floor(rng() * 16) * 30;
+              var duration = (1 + Math.floor(rng() * 3)) * 30;
+              var end = Math.min(start + duration, 20 * 60);
+              meetings.push({ day: day, start: start, end: end });
+            }
+            courses.push({
+              id: code + '-' + s,
+              code: code,
+              section: '0' + (s + 1),
+              teacher: '',
+              meetings: meetings,
+              related: []
+            });
+          }
+        }
+        // 关联：每门课选择若干其他代码，每个代码选 1..2 个候选编号
+        courses.forEach(function (c) {
+          var otherCodes = codeList.filter(function (code) { return code !== c.code; });
+          if (!otherCodes.length) return;
+          var wantGroups = Math.floor(rng() * Math.min(2, otherCodes.length) + (rng() < 0.45 ? 1 : 0));
+          wantGroups = Math.min(wantGroups, otherCodes.length);
+          var chosenCodes = [];
+          while (chosenCodes.length < wantGroups) {
+            var oc = pick(rng, otherCodes);
+            if (chosenCodes.indexOf(oc) === -1) chosenCodes.push(oc);
+          }
+          chosenCodes.forEach(function (oc) {
+            var count = 1 + Math.floor(rng() * 2);
+            var ids = courses.filter(function (x) { return x.code === oc; }).map(function (x) { return x.id; });
+            for (var k = 0; k < count; k++) {
+              var id = pick(rng, ids);
+              if (c.related.indexOf(id) === -1) c.related.push(id);
+            }
+          });
+        });
+        var targetCount = 1 + Math.floor(rng() * codeCount);
+        var required = [];
+        var reqCount = Math.floor(rng() * Math.min(2, targetCount) + (rng() < 0.3 ? 1 : 0));
+        reqCount = Math.min(reqCount, targetCount);
+        while (required.length < reqCount) {
+          var rc = pick(rng, codeList);
+          if (required.indexOf(rc) === -1) required.push(rc);
+        }
+        var excludedSlots = [];
+        var slotCount = Math.floor(rng() * 3);
+        for (var e = 0; e < slotCount; e++) {
+          var slotStart = 8 * 60 + Math.floor(rng() * 12) * 30;
+          var slotEnd = slotStart + (1 + Math.floor(rng() * 4)) * 30;
+          excludedSlots.push({
+            day: 1 + Math.floor(rng() * 3),
+            start: slotStart,
+            end: slotEnd
+          });
+        }
+        return {
+          courses: courses,
+          options: { targetCount: targetCount, requiredCodes: required, excludedSlots: excludedSlots }
+        };
+      }
+
+      function bruteHasSolution(courses, opts) {
+        var map = new Map(courses.map(function (c) { return [c.id, c]; }));
+        var byCode = {};
+        courses.forEach(function (c) {
+          if (!byCode[c.code]) byCode[c.code] = [];
+          byCode[c.code].push(c.id);
+        });
+        var codes = Object.keys(byCode);
+        function valid(chosen) {
+          if (chosen.length !== opts.targetCount) return false;
+          var chosenCodes = {};
+          chosen.forEach(function (id) { chosenCodes[map.get(id).code] = true; });
+          if (opts.requiredCodes.some(function (code) { return !chosenCodes[code]; })) return false;
+          for (var i = 0; i < chosen.length; i++) {
+            if (M.findExcludedOverlaps(map.get(chosen[i]), opts.excludedSlots).length) return false;
+            for (var j = i + 1; j < chosen.length; j++) {
+              if (M.meetingsConflict(map.get(chosen[i]), map.get(chosen[j]))) return false;
+            }
+            var c = map.get(chosen[i]);
+            var groups = M.getRelatedGroups(c, map);
+            for (var g = 0; g < groups.length; g++) {
+              var group = groups[g];
+              var count = chosen.filter(function (id) {
+                return group.entries.some(function (entry) { return entry.id === id; });
+              }).length;
+              if (count !== 1) return false;
+            }
+          }
+          return true;
+        }
+        function rec(index, chosen) {
+          if (chosen.length > opts.targetCount) return false;
+          if (index === codes.length) return valid(chosen);
+          if (rec(index + 1, chosen)) return true;
+          var ids = byCode[codes[index]];
+          for (var i = 0; i < ids.length; i++) {
+            chosen.push(ids[i]);
+            if (rec(index + 1, chosen)) return true;
+            chosen.pop();
+          }
+          return false;
+        }
+        return rec(0, []);
+      }
+
+      test('求解器：随机实例与暴力枚举可行性一致（120 组）', function () {
+        var rng = mulberry32(20251225);
+        var checked = 0;
+        for (var n = 0; n < 120; n++) {
+          var inst = randomInstance(rng);
+          var brute = bruteHasSolution(inst.courses, inst.options);
+          var res = CS.solver.solve(inst.courses, {
+            targetCount: inst.options.targetCount,
+            requiredCodes: inst.options.requiredCodes,
+            excludedSlots: inst.options.excludedSlots
+          });
+          assert(res.status !== 'limit', '第 ' + n + ' 组触发节点上限');
+          var feasible = res.status === 'found';
+          if (brute !== feasible) {
+            throw new Error('第 ' + n + ' 组不一致：暴力=' + brute + '，求解器=' + res.status +
+              ' 选项=' + JSON.stringify(inst.options) + ' 课程=' + JSON.stringify(inst.courses));
+          }
+          if (feasible) {
+            assert(res.selected.length === inst.options.targetCount, '第 ' + n + ' 组数量不符');
+            deepEq(codesOf(res.selected, inst.courses).filter(function (code, idx, arr) {
+              return arr.indexOf(code) === idx;
+            }).length, res.selected.length, '第 ' + n + ' 组课程代码应不重复');
+            assert(M.validatePlan(inst.courses, { selected: res.selected }).ok, '第 ' + n + ' 组验证失败');
+            inst.options.requiredCodes.forEach(function (code) {
+              assert(res.selected.some(function (id) {
+                return inst.courses.find(function (c) { return c.id === id; }).code === code;
+              }), '第 ' + n + ' 组缺少必选代码 ' + code);
+            });
+            res.selected.forEach(function (id) {
+              var c = inst.courses.find(function (x) { return x.id === id; });
+              assert(M.findExcludedOverlaps(c, inst.options.excludedSlots).length === 0, '第 ' + n + ' 组占用排除时间段');
+            });
+          }
+          checked++;
+        }
+        eq(checked, 120);
+      });
+
+      /* ================= 输出 ================= */
+      var passCount = results.filter(function (r) { return r.ok; }).length;
+      var summary = document.getElementById('summary');
+      summary.textContent = 'unit tests: ' + passCount + '/' + results.length + ' passed' +
+        (failures.length ? ' — ' + failures.length + ' FAILED' : ' — ALL PASS');
+      summary.style.color = failures.length ? '#b91c1c' : '#059669';
+      var lines = results.map(function (r) {
+        return (r.ok ? 'PASS ' : 'FAIL ') + r.name + (r.ok ? '' : ' — ' + r.error);
+      });
+      failures.forEach(function (f) {
+        lines.push('--- ' + f.name + ' ---\n' + f.error);
+      });
+      document.getElementById('results').textContent = lines.join('\n');
+      window.__UNIT_TESTS_DONE__ = true;
+      window.__UNIT_TESTS_FAILED__ = failures.length;
+    })();
+  </script>
+</body>
+</html>

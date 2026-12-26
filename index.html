@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>选课方案可视化</title>
+  <link rel="stylesheet" href="assets/css/styles.css">
+</head>
+<body>
+  <header class="app-header">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">
+        <span></span><span></span><span></span><span></span>
+      </div>
+      <div class="brand-text">
+        <h1>选课方案可视化</h1>
+        <p>周课表 · 冲突检测 · 自动排课 · 多方案对比</p>
+      </div>
+    </div>
+    <div class="header-actions">
+      <button type="button" class="btn btn-primary" data-action="add-course">
+        <span class="btn-icon">＋</span>新增课程
+      </button>
+      <button type="button" class="btn" data-action="auto-generate">
+        <span class="btn-icon">✦</span>自动生成方案
+      </button>
+      <button type="button" class="btn" data-action="validate-plan">
+        <span class="btn-icon">✓</span>验证当前方案
+      </button>
+      <span class="header-divider" aria-hidden="true"></span>
+      <button type="button" class="btn btn-ghost" data-action="open-file">
+        <span class="btn-icon">⇧</span>打开本地文件
+      </button>
+      <button type="button" class="btn btn-ghost" data-action="save-file">
+        <span class="btn-icon">⇩</span>保存到本地
+      </button>
+    </div>
+  </header>
+
+  <div id="plan-bar" class="plan-bar"></div>
+
+  <main class="workspace">
+    <aside id="sidebar" class="sidebar" aria-label="课程与已选课程"></aside>
+    <section class="timetable-panel" aria-label="周课表">
+      <div id="timetable-toolbar"></div>
+      <div id="timetable" class="timetable-host"></div>
+    </section>
+  </main>
+
+  <div id="modal-root"></div>
+  <div id="toast-root" class="toast-root" aria-live="polite"></div>
+  <input type="file" id="file-input" accept=".json,application/json" hidden>
+
+  <script src="assets/js/time.js"></script>
+  <script src="assets/js/model.js"></script>
+  <script src="assets/js/solver.js"></script>
+  <script src="assets/js/store.js"></script>
+  <script src="assets/js/app.js"></script>
+</body>
+</html>

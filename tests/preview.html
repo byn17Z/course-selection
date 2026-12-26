@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <title>preview</title>
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #eef2f8; }
+    #app { display: block; width: 100vw; height: 100vh; border: 0; }
+  </style>
+</head>
+<body>
+  <iframe id="app" title="preview app"></iframe>
+  <script>
+    /* global window, document */
+    (function () {
+      'use strict';
+      var iframe = document.getElementById('app');
+      var view = new URLSearchParams(window.location.search).get('view') || 'main';
+      if (view === 'mobile') {
+        view = 'main';
+        iframe.style.width = '390px';
+        iframe.style.height = '844px';
+      }
+      function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+      async function waitFor(fn, timeout) {
+        var deadline = Date.now() + (timeout || 5000);
+        while (Date.now() < deadline) {
+          try { if (fn()) return; } catch (err) { /* keep polling */ }
+          await sleep(15);
+        }
+      }
+      function ready() {
+        var w = iframe.contentWindow;
+        return w && w.CS && w.CS.app && w.CS.app.getState();
+      }
+      function D(sel) { return iframe.contentDocument.querySelector(sel); }
+      function DA(sel) { return Array.prototype.slice.call(iframe.contentDocument.querySelectorAll(sel)); }
+      function click(sel) {
+        var el = D(sel);
+        if (!el) throw new Error('missing ' + sel);
+        el.click();
+      }
+      function setValue(sel, value, eventName) {
+        var el = D(sel);
+        el.value = value;
+        el.dispatchEvent(new iframe.contentWindow.Event(eventName || 'input', { bubbles: true }));
+      }
+      async function setSample() {
+        click('[data-action="load-sample"]');
+        await waitFor(function () {
+          return iframe.contentWindow.CS.app.getState().courses.length === 8;
+        });
+        await sleep(40);
+      }
+      (async function () {
+        localStorage.clear();
+        iframe.src = '../index.html?preview=' + Date.now();
+        await waitFor(ready);
+        await sleep(60);
+        try {
+          if (view === 'main') {
+            await setSample();
+          } else if (view === 'selected') {
+            await setSample();
+            click('[data-action="sidebar-tab"][data-tab="selected"]');
+          } else if (view === 'editor') {
+            await setSample();
+            click('.course-card[data-course-id="c_cs201_01"] [data-action="edit-course"]');
+          } else if (view === 'compare') {
+            await setSample();
+            click('[data-action="compare-plans"]');
+            await waitFor(function () { return D('.compare-card'); });
+          } else if (view === 'auto') {
+            await setSample();
+            click('.header-actions [data-action="auto-generate"]');
+          } else if (view === 'auto-result') {
+            await setSample();
+            click('.header-actions [data-action="auto-generate"]');
+            setValue('#auto-target', '4');
+            var cb101 = D('input[data-change="auto-required"][data-code="CS101"]');
+            var cb201 = D('input[data-change="auto-required"][data-code="CS201"]');
+            cb101.click();
+            cb201.click();
+            click('[data-action="auto-add-slot"]');
+            setValue('select[data-change="auto-day"][data-index="0"]', '5', 'change');
+            setValue('input[data-input="auto-time"][data-index="0"][data-field="start"]', '08:00');
+            setValue('input[data-input="auto-time"][data-index="0"][data-field="end"]', '10:00');
+            click('[data-action="auto-solve"]');
+            await waitFor(function () { return D('#auto-result .result-banner.ok'); });
+          } else if (view === 'validation') {
+            await setSample();
+            click('.header-actions [data-action="validate-plan"]');
+          } else if (view === 'empty') {
+            // no sample data
+          }
+          await sleep(120);
+        } catch (err) {
+          document.title = 'preview error: ' + err.message;
+          console.error(err);
+        }
+      })();
+    })();
+  </script>
+</body>
+</html>
