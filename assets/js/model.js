@@ -200,6 +200,9 @@
     if (typeof course.id !== 'string' || !course.id) errors.push('课程 id 无效');
     if (typeof course.code !== 'string' || !course.code.trim()) errors.push('课程代码不能为空');
     if (typeof course.section !== 'string' || !course.section.trim()) errors.push('课程编号不能为空');
+    if (course.name !== undefined && typeof course.name !== 'string') {
+      errors.push('课程名称格式不正确');
+    }
     if (course.teacher !== undefined && typeof course.teacher !== 'string') {
       errors.push('授课老师格式不正确');
     }

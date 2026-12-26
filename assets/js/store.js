@@ -44,7 +44,7 @@
   function createSampleProject() {
     var courses = [
       {
-        id: 'c_cs101_01', code: 'CS101', section: '01', teacher: '张明',
+        id: 'c_cs101_01', code: 'CS101', section: '01', name: '程序设计基础', teacher: '张明',
         meetings: [
           { day: 1, start: 8 * 60, end: 9 * 60 + 40 },
           { day: 3, start: 8 * 60, end: 9 * 60 + 40 }
@@ -52,7 +52,7 @@
         related: []
       },
       {
-        id: 'c_cs101_02', code: 'CS101', section: '02', teacher: '李华',
+        id: 'c_cs101_02', code: 'CS101', section: '02', name: '程序设计基础', teacher: '李华',
         meetings: [
           { day: 2, start: 8 * 60, end: 9 * 60 + 40 },
           { day: 4, start: 8 * 60, end: 9 * 60 + 40 }
@@ -60,12 +60,12 @@
         related: []
       },
       {
-        id: 'c_ma101_01', code: 'MA101', section: '01', teacher: '王芳',
+        id: 'c_ma101_01', code: 'MA101', section: '01', name: '高等数学', teacher: '王芳',
         meetings: [{ day: 1, start: 10 * 60, end: 11 * 60 + 40 }],
         related: []
       },
       {
-        id: 'c_ph101_01', code: 'PH101', section: '01', teacher: '赵强',
+        id: 'c_ph101_01', code: 'PH101', section: '01', name: '大学物理', teacher: '赵强',
         meetings: [
           { day: 2, start: 10 * 60, end: 11 * 60 + 40 },
           { day: 4, start: 10 * 60, end: 11 * 60 + 40 }
@@ -73,22 +73,22 @@
         related: []
       },
       {
-        id: 'c_cs201_01', code: 'CS201', section: '01', teacher: '张明',
+        id: 'c_cs201_01', code: 'CS201', section: '01', name: '算法设计', teacher: '张明',
         meetings: [{ day: 1, start: 14 * 60, end: 15 * 60 + 40 }],
         related: ['c_cs201l_1', 'c_cs201l_2']
       },
       {
-        id: 'c_cs201l_1', code: 'CS201L', section: 'L1', teacher: '刘洋',
+        id: 'c_cs201l_1', code: 'CS201L', section: 'L1', name: '算法设计实验', teacher: '刘洋',
         meetings: [{ day: 3, start: 14 * 60, end: 15 * 60 + 40 }],
         related: []
       },
       {
-        id: 'c_cs201l_2', code: 'CS201L', section: 'L2', teacher: '刘洋',
+        id: 'c_cs201l_2', code: 'CS201L', section: 'L2', name: '算法设计实验', teacher: '刘洋',
         meetings: [{ day: 5, start: 14 * 60, end: 15 * 60 + 40 }],
         related: []
       },
       {
-        id: 'c_ai101_01', code: 'AI101', section: '01', teacher: '陈静',
+        id: 'c_ai101_01', code: 'AI101', section: '01', name: '人工智能导论', teacher: '陈静',
         meetings: [{ day: 5, start: 10 * 60, end: 11 * 60 + 40 }],
         related: []
       }
@@ -120,6 +120,7 @@
       id: typeof raw.id === 'string' ? raw.id : raw.id,
       code: typeof raw.code === 'string' ? raw.code.trim() : raw.code,
       section: typeof raw.section === 'string' ? raw.section.trim() : raw.section,
+      name: raw.name == null ? '' : (typeof raw.name === 'string' ? raw.name.trim() : raw.name),
       teacher: raw.teacher == null ? '' : (typeof raw.teacher === 'string' ? raw.teacher.trim() : raw.teacher),
       meetings: Array.isArray(raw.meetings) ? raw.meetings.map(function (m) {
         if (!m || typeof m !== 'object') return m;

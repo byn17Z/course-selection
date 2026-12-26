@@ -306,6 +306,15 @@ button { cursor: pointer; }
 }
 .course-section { color: #334155; font-size: 12px; font-weight: 600; }
 .course-teacher { color: var(--muted); font-size: 12px; }
+.course-name {
+  margin-top: 3px;
+  color: #1e293b;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+  word-break: break-word;
+}
+.course-name + .course-meta { margin-top: 3px; }
 .course-meta { margin-top: 5px; color: #475569; font-size: 11.5px; line-height: 1.45; }
 .course-badges { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
 
@@ -673,6 +682,7 @@ button { cursor: pointer; }
 .related-item input { margin-top: 2px; accent-color: var(--primary); }
 .related-item-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .related-item-title { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; font-size: 12px; }
+.course-name-inline { color: #334155; font-size: 11.5px; font-weight: 600; }
 .related-item-meta { color: var(--muted); font-size: 11px; }
 
 /* 自动生成 */
@@ -710,6 +720,7 @@ button { cursor: pointer; }
 .result-banner.bad { border-color: #fecaca; background: var(--danger-soft); color: #991b1b; }
 .result-list { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
 .result-item { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px; font-size: 12px; }
+.result-name { color: #334155; font-size: 11.5px; font-weight: 600; }
 .result-meta { color: var(--muted); font-size: 11px; }
 .result-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 
@@ -737,6 +748,7 @@ button { cursor: pointer; }
 .compare-courses { display: flex; flex: 1 1 auto; flex-direction: column; gap: 5px; margin: 0; padding: 0; list-style: none; }
 .compare-courses li { display: flex; flex-direction: column; gap: 1px; padding-left: 7px; border-left: 3px solid #dbeafe; font-size: 12px; }
 .compare-course-code { font-weight: 600; }
+.compare-course-name { color: #475569; font-size: 11px; }
 .compare-course-meta { color: var(--muted); font-size: 10px; }
 .compare-empty { flex: 1 1 auto; padding: 12px 0; color: var(--muted); font-size: 12px; }
 

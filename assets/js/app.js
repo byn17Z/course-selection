@@ -241,6 +241,7 @@
     var q = query.toLowerCase();
     return String(course.code).toLowerCase().indexOf(q) !== -1 ||
       String(course.section).toLowerCase().indexOf(q) !== -1 ||
+      String(course.name || '').toLowerCase().indexOf(q) !== -1 ||
       String(course.teacher || '').toLowerCase().indexOf(q) !== -1;
   }
 
@@ -249,7 +250,7 @@
       '<div class="library-tools">' +
         '<div class="search-box">' +
           '<span class="search-icon" aria-hidden="true">⌕</span>' +
-          '<input id="course-search" type="search" placeholder="搜索课程代码 / 编号 / 老师" ' +
+          '<input id="course-search" type="search" placeholder="搜索课程代码 / 编号 / 名称 / 老师" ' +
             'value="' + esc(ui.search) + '" data-input="course-search" autocomplete="off">' +
         '</div>' +
         '<select id="course-filter" class="select select-sm" data-change="course-filter" aria-label="筛选课程">' +
@@ -330,6 +331,7 @@
               '<span class="course-section">' + esc(course.section) + '</span>' +
               (course.teacher ? '<span class="course-teacher">' + esc(course.teacher) + '</span>' : '') +
             '</div>' +
+            (course.name ? '<div class="course-name">' + esc(course.name) + '</div>' : '') +
             '<div class="course-meta">' + esc(M.summarizeMeetings(course.meetings)) + '</div>' +
             (badges ? '<div class="course-badges">' + badges + '</div>' : '') +
           '</div>' +
@@ -397,6 +399,7 @@
             '<span class="course-section">' + esc(course.section) + '</span>' +
             (course.teacher ? '<span class="course-teacher">' + esc(course.teacher) + '</span>' : '') +
           '</div>' +
+          (course.name ? '<div class="course-name">' + esc(course.name) + '</div>' : '') +
           '<div class="course-meta">' + esc(M.summarizeMeetings(course.meetings)) + '</div>' +
           (badges ? '<div class="course-badges">' + badges + '</div>' : '') +
         '</div>' +
@@ -841,6 +844,7 @@
       courseId: courseId || null,
       code: source ? source.code : '',
       section: source ? source.section : '',
+      name: source ? source.name || '' : '',
       teacher: source ? source.teacher || '' : '',
       meetings: source && source.meetings.length
         ? source.meetings.map(function (m) {
@@ -915,6 +919,7 @@
           '<span class="related-item-title">' +
             '<strong style="color:' + courseColor(c.code) + '">' + esc(c.code) + '</strong>' +
             '<span class="course-section">' + esc(c.section) + '</span>' +
+            (c.name ? '<span class="course-name-inline">' + esc(c.name) + '</span>' : '') +
             (c.teacher ? '<span class="course-teacher">' + esc(c.teacher) + '</span>' : '') +
           '</span>' +
           '<span class="related-item-meta">' + esc(M.summarizeMeetings(c.meetings)) + '</span>' +
@@ -948,7 +953,7 @@
     var isEdit = editorState.mode === 'edit';
     var title = isEdit ? '编辑课程' : (editorState.mode === 'template' ? '以模板新建课程' : '新增课程');
     var subtitle = editorState.mode === 'template'
-      ? '已复制模板课程的代码、编号、时间、老师和关联课程，请修改后保存；同一“课程代码 + 课程编号”组合只能存在一门课程。'
+      ? '已复制模板课程的代码、编号、名称、时间、老师和关联课程，请修改后保存；同一“课程代码 + 课程编号”组合只能存在一门课程。'
       : (isEdit
         ? '修改关联列表只更新本课程，不会自动改动其他课程的反向关联；若修改已选课程的时间造成冲突，验证方案时会提示。'
         : '课程代码可对应多个课程编号；（课程代码, 课程编号）组合必须唯一。');
@@ -982,7 +987,10 @@
               '<label class="field"><span>课程编号 <em>*</em></span>' +
                 '<input type="text" id="editor-section" class="input" value="' + esc(editorState.section) +
                 '" placeholder="如 01" data-input="editor-section" autocomplete="off" maxlength="30"></label>' +
-              '<label class="field field-wide"><span>授课老师</span>' +
+              '<label class="field"><span>课程名称</span>' +
+                '<input type="text" id="editor-name" class="input" value="' + esc(editorState.name) +
+                '" placeholder="可留空，如 数据结构" data-input="editor-name" autocomplete="off" maxlength="100"></label>' +
+              '<label class="field"><span>授课老师</span>' +
                 '<input type="text" id="editor-teacher" class="input" value="' + esc(editorState.teacher) +
                 '" placeholder="可留空" data-input="editor-teacher" autocomplete="off" maxlength="60"></label>' +
             '</div>' +
@@ -999,7 +1007,7 @@
               '<div class="related-selected" id="editor-related-chips">' + editorRelatedChipsHtml() + '</div>' +
               '<div class="search-box search-box-sm">' +
                 '<span class="search-icon" aria-hidden="true">⌕</span>' +
-                '<input type="search" id="editor-related-search" placeholder="搜索已录入课程（代码 / 编号 / 老师）" ' +
+                '<input type="search" id="editor-related-search" placeholder="搜索已录入课程（代码 / 编号 / 名称 / 老师）" ' +
                   'value="' + esc(editorState.relatedSearch) + '" data-input="editor-related-search" autocomplete="off">' +
               '</div>' +
               '<div id="editor-related-list" class="related-list">' + editorRelatedListHtml() + '</div>' +
@@ -1042,6 +1050,7 @@
     var errors = [];
     var code = editorState.code.trim();
     var section = editorState.section.trim();
+    var name = editorState.name.trim();
     var teacher = editorState.teacher.trim();
     var parsedMeetings = [];
 
@@ -1068,6 +1077,7 @@
       id: newId,
       code: code,
       section: section,
+      name: name,
       teacher: teacher,
       meetings: parsedMeetings,
       related: related
@@ -1319,6 +1329,7 @@
           return '<div class="result-item">' +
             '<span class="course-code-chip" style="--course-color:' + courseColor(c.code) + '">' + esc(c.code) + '</span>' +
             '<span class="course-section">' + esc(c.section) + '</span>' +
+            (c.name ? '<span class="result-name">' + esc(c.name) + '</span>' : '') +
             (c.teacher ? '<span class="course-teacher">' + esc(c.teacher) + '</span>' : '') +
             '<span class="result-meta">' + esc(M.summarizeMeetings(c.meetings)) + '</span>' +
           '</div>';
@@ -1547,7 +1558,9 @@
       var list = courses.length
         ? '<ul class="compare-courses">' + courses.map(function (c) {
             return '<li><span class="compare-course-code" style="color:' + courseColor(c.code) + '">' +
-              esc(M.courseLabel(c)) + '</span><span class="compare-course-meta">' +
+              esc(M.courseLabel(c)) + '</span>' +
+              (c.name ? '<span class="compare-course-name">' + esc(c.name) + '</span>' : '') +
+              '<span class="compare-course-meta">' +
               esc(M.summarizeMeetings(c.meetings)) + '</span></li>';
           }).join('') + '</ul>'
         : '<div class="compare-empty">尚未选择课程</div>';
@@ -1835,6 +1848,8 @@
         renderEditorRelatedPanel();
       } else if (name === 'editor-section') {
         editorState.section = target.value;
+      } else if (name === 'editor-name') {
+        editorState.name = target.value;
       } else if (name === 'editor-teacher') {
         editorState.teacher = target.value;
       } else if (name === 'editor-related-search') {

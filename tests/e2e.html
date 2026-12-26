@@ -131,6 +131,7 @@
         await waitFor(function () { return modalTitle() === '新增课程'; }, '新增课程弹窗');
         setValue('#editor-code', opts.code);
         setValue('#editor-section', opts.section);
+        if (opts.name !== undefined) setValue('#editor-name', opts.name);
         if (opts.teacher !== undefined) setValue('#editor-teacher', opts.teacher);
         var meetings = opts.meetings || [];
         for (var i = 0; i < meetings.length; i++) {
@@ -276,6 +277,7 @@
           await waitFor(function () { return modalTitle() === '以模板新建课程'; }, '模板新建弹窗');
           eq(D('#editor-code').value, 'CS101');
           eq(D('#editor-section').value, '01');
+          eq(D('#editor-name').value, '程序设计基础');
           eq(D('#editor-teacher').value, '张明');
           eq(DA('select[data-change="editor-day"]').length, 2);
           setValue('#editor-section', '90');
@@ -283,6 +285,7 @@
           await waitFor(function () { return !d().querySelector('.modal'); }, '模板课程保存');
           var copied = findCourse('CS101', '90');
           assert(copied, '应保存模板课程 CS101-90');
+          eq(copied.name, '程序设计基础');
           eq(copied.teacher, '张明');
           eq(copied.meetings.length, 2);
           eq(copied.meetings[0].day, 1);
@@ -312,6 +315,51 @@
             return err && !err.hidden && err.textContent.indexOf('5 分钟') !== -1;
           }, '5 分钟粒度错误提示');
           click('.modal [data-action="close-modal"]');
+        });
+
+        await run('课程名称：可选、可搜索、模板复制，且不在周课表中显示', async function () {
+          await loadApp(true);
+          await loadSample();
+          eq(findCourseById('c_cs101_01').name, '程序设计基础');
+          assert(D('.timetable-panel').innerHTML.indexOf('程序设计基础') === -1,
+            '周课表区域不应显示课程名称');
+          assert(D('.timetable-panel').innerHTML.indexOf('人工智能导论') === -1,
+            '周课表区域不应显示其他课程名称');
+
+          await addCourseViaForm({
+            code: 'NAMED',
+            section: '01',
+            name: '可视化测试课程',
+            teacher: '命名老师',
+            meetings: [{ day: 4, start: '14:00', end: '15:40' }]
+          });
+          var c = findCourse('NAMED', '01');
+          assert(c, '应保存带名称的课程');
+          eq(c.name, '可视化测试课程');
+          includes(D('.course-card[data-course-id="' + c.id + '"]').textContent, '可视化测试课程');
+          assert(D('#timetable').innerHTML.indexOf('可视化测试课程') === -1,
+            '周课表中不应出现课程名称');
+          var block = D('.course-block[data-id="' + c.id + '"]');
+          assert(block.title.indexOf('可视化测试课程') === -1, '课程块提示中不应出现课程名称');
+          assert(block.textContent.indexOf('可视化测试课程') === -1, '课程块文字中不应出现课程名称');
+
+          setValue('#course-search', '可视化测试课程');
+          await sleep(10);
+          eq(DA('.course-card').length, 1, '应能按课程名称搜索');
+          includes(D('.course-card').textContent, 'NAMED');
+          setValue('#course-search', '');
+          await sleep(10);
+
+          click('.course-card[data-course-id="' + c.id + '"] [data-action="template-course"]');
+          await waitFor(function () { return modalTitle() === '以模板新建课程'; }, '模板新建弹窗');
+          eq(D('#editor-name').value, '可视化测试课程');
+          setValue('#editor-section', '02');
+          setValue('#editor-name', '');
+          click('[data-action="editor-save"]');
+          await waitFor(function () { return !d().querySelector('.modal'); }, '模板课程保存');
+          var c2 = findCourse('NAMED', '02');
+          assert(c2, '应保存模板课程');
+          eq(c2.name, '', '课程名称可留空');
         });
 
         await run('手动选课：阻止同代码与时间冲突，展示已选列表', async function () {

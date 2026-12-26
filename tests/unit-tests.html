@@ -142,6 +142,38 @@
         deepEq(M.validateCourseData(emptyTeacher, all), []);
       });
 
+      test('课程名称：可选字符串、旧文件缺省为空、非法类型拒绝', function () {
+        var a = course('a', 'CS101', '01', [mt(1, 480, 580)], []);
+        deepEq(M.validateCourseData(a, [a]), []);
+        var named = course('b', 'CS102', '01', [mt(2, 480, 580)], []);
+        named.name = '数据结构';
+        deepEq(M.validateCourseData(named, [a, named]), []);
+        var bad = course('c', 'CS103', '01', [mt(3, 480, 580)], []);
+        bad.name = 123;
+        assert(M.validateCourseData(bad, [a, bad]).some(function (m) {
+          return m.indexOf('课程名称') !== -1;
+        }));
+
+        var legacy = JSON.parse(JSON.stringify(S.createSampleProject()));
+        delete legacy.courses[0].name;
+        var res = S.validateProjectData(legacy);
+        assert(res.ok, res.errors.join('；'));
+        eq(res.project.courses[0].name, '', '旧文件没有 name 字段时应规范为空字符串');
+
+        var namedProject = JSON.parse(JSON.stringify(S.createSampleProject()));
+        namedProject.courses[0].name = '  自定义课程名称  ';
+        var res2 = S.validateProjectData(namedProject);
+        assert(res2.ok, res2.errors.join('；'));
+        eq(res2.project.courses[0].name, '自定义课程名称');
+
+        var badNameProject = JSON.parse(JSON.stringify(S.createSampleProject()));
+        badNameProject.courses[0].name = 42;
+        var res3 = S.validateProjectData(badNameProject);
+        assert(!res3.ok && res3.errors.some(function (m) {
+          return m.indexOf('课程名称') !== -1;
+        }));
+      });
+
       test('选择阻止：时间冲突、同一课程代码、自由课程', function () {
         var a = course('a', 'A', '01', [mt(1, 480, 600)], []);
         var a2 = course('a2', 'A', '02', [mt(3, 480, 600)], []);
