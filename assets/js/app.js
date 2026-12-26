@@ -24,6 +24,7 @@
 
   var editorState = null;
   var autoState = null;
+  var parserState = null;
   var confirmState = null;
   var nameState = null;
 
@@ -1517,6 +1518,153 @@
   }
 
   /* =========================================================
+   * 课程信息自动录入（格式解析模块）
+   * ========================================================= */
+
+  function parserModules() {
+    return (CS.parsers && Array.isArray(CS.parsers.modules)) ? CS.parsers.modules : [];
+  }
+
+  function currentParserModule() {
+    var modules = parserModules();
+    if (!parserState || !modules.length) return null;
+    if (CS.parsers && typeof CS.parsers.get === 'function') {
+      var found = CS.parsers.get(parserState.parserId);
+      if (found) return found;
+    }
+    return modules[0];
+  }
+
+  function parserHintText() {
+    var module = currentParserModule();
+    return module ? (module.description || '') : '未找到可用的格式解析模块。';
+  }
+
+  function openParserModal() {
+    var modules = parserModules();
+    parserState = {
+      parserId: modules.length ? modules[0].id : '',
+      raw: '',
+      errors: []
+    };
+    renderParserModal();
+    focusModalInput();
+  }
+
+  function renderParserHint() {
+    var el = document.getElementById('parser-hint');
+    if (el) el.textContent = parserHintText();
+  }
+
+  function renderParserErrors() {
+    var el = document.getElementById('parser-errors');
+    if (!el || !parserState) return;
+    if (!parserState.errors || !parserState.errors.length) {
+      el.hidden = true;
+      el.innerHTML = '';
+    } else {
+      el.hidden = false;
+      el.innerHTML = '<div class="error-banner">无法录入课程，请修正以下问题：</div>' +
+        errorListHtml(parserState.errors);
+    }
+  }
+
+  function renderParserModal() {
+    if (!parserState) return;
+    var modules = parserModules();
+    var noModules = modules.length === 0;
+    var options = modules.map(function (m) {
+      return '<option value="' + esc(m.id) + '"' +
+        (m.id === parserState.parserId ? ' selected' : '') + '>' + esc(m.label || m.id) + '</option>';
+    }).join('');
+    modalRoot.innerHTML =
+      '<div class="modal-backdrop">' +
+        '<div class="modal modal-wide" role="dialog" aria-modal="true" aria-labelledby="parser-title">' +
+          '<div class="modal-head">' +
+            '<div><h2 id="parser-title" class="modal-title">课程信息自动录入</h2>' +
+              '<p class="modal-sub">选择格式解析模块并粘贴原始课程文本，解析 code、section、name、teacher、meetings 后直接录入课程库。</p></div>' +
+            '<button type="button" class="icon-btn" data-action="close-modal" aria-label="关闭">✕</button>' +
+          '</div>' +
+          '<div class="modal-body">' +
+            '<div class="form-errors" id="parser-errors" role="alert" hidden></div>' +
+            '<label class="field"><span>格式解析模块</span>' +
+              '<select id="parser-format" class="select parser-select" data-change="parser-format"' +
+                (noModules ? ' disabled' : '') + '>' +
+                (noModules ? '<option value="">没有可用的解析模块</option>' : options) +
+              '</select></label>' +
+            '<div class="auto-intro parser-intro" id="parser-hint">' + esc(parserHintText()) + '</div>' +
+            '<label class="field"><span>输入字符串 <em>*</em></span>' +
+              '<textarea id="parser-raw-input" class="input textarea" rows="12" ' +
+                'placeholder="在此粘贴 CUHKSZ-SIS 格式的课程页面文本（一次解析一门课程）…" ' +
+                'data-input="parser-raw" data-autofocus autocomplete="off" spellcheck="false">' +
+                esc(parserState.raw) + '</textarea></label>' +
+            '<p class="hint">解析成功后会自动检查课程代码与编号组合是否重复，并录入课程库；已选方案、关联课程不会被自动修改。</p>' +
+          '</div>' +
+          '<div class="modal-foot">' +
+            '<button type="button" class="btn btn-ghost" data-action="close-modal">取消</button>' +
+            '<button type="button" class="btn btn-primary" data-action="parser-submit"' +
+              (noModules ? ' disabled' : '') + '>解析并录入</button>' +
+          '</div>' +
+        '</div>' +
+      '</div>';
+    renderParserErrors();
+  }
+
+  function submitParserInput() {
+    if (!parserState) return;
+    var module = currentParserModule();
+    if (!module) {
+      parserState.errors = ['没有可用的格式解析模块。'];
+      renderParserErrors();
+      return;
+    }
+    if (!parserState.raw.trim()) {
+      parserState.errors = ['请输入需要解析的课程文本。'];
+      renderParserErrors();
+      return;
+    }
+    var result = CS.parsers.parse(module.id, parserState.raw);
+    if (!result || !result.ok) {
+      parserState.errors = (result && result.errors && result.errors.length)
+        ? result.errors.slice()
+        : ['解析失败：输入不符合该格式。'];
+      renderParserErrors();
+      var body = modalRoot.querySelector('.modal-body');
+      if (body) body.scrollTop = 0;
+      return;
+    }
+
+    var parsed = result.course;
+    var candidate = {
+      id: M.uid('c'),
+      code: parsed.code,
+      section: parsed.section,
+      name: parsed.name,
+      teacher: parsed.teacher,
+      meetings: parsed.meetings,
+      related: []
+    };
+    var errors = M.validateCourseData(candidate, state.courses);
+    if (errors.length) {
+      parserState.errors = errors;
+      renderParserErrors();
+      var body2 = modalRoot.querySelector('.modal-body');
+      if (body2) body2.scrollTop = 0;
+      return;
+    }
+
+    state.courses.push(candidate);
+    ui.sidebarTab = 'library';
+    ui.search = '';
+    ui.filter = 'all';
+    closeModal();
+    persist();
+    renderAll();
+    toast('已自动录入课程 ' + M.courseLabel(candidate) +
+      (candidate.name ? '（' + candidate.name + '）' : ''), 'success');
+  }
+
+  /* =========================================================
    * 验证 / 对比 / 确认 / 导入导出
    * ========================================================= */
 
@@ -1698,6 +1846,7 @@
     modalRoot.innerHTML = '';
     editorState = null;
     autoState = null;
+    parserState = null;
     confirmState = null;
     nameState = null;
   }
@@ -1712,6 +1861,12 @@
     switch (action) {
       case 'add-course':
         openEditor(null, null);
+        break;
+      case 'auto-input-course':
+        openParserModal();
+        break;
+      case 'parser-submit':
+        submitParserInput();
         break;
       case 'edit-course':
         openEditor(id, null);
@@ -1840,6 +1995,10 @@
       renderCourseListOnly();
       return;
     }
+    if (name === 'parser-raw') {
+      if (parserState) parserState.raw = target.value;
+      return;
+    }
     if (!editorState && !autoState) return;
 
     if (editorState) {
@@ -1890,6 +2049,15 @@
     if (name === 'course-filter') {
       ui.filter = target.value;
       renderCourseListOnly();
+      return;
+    }
+    if (name === 'parser-format') {
+      if (parserState) {
+        parserState.parserId = target.value;
+        parserState.errors = [];
+        renderParserHint();
+        renderParserErrors();
+      }
       return;
     }
     if (!editorState && !autoState) return;

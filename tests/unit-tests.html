@@ -14,6 +14,8 @@
   <h1 id="summary">running...</h1>
   <pre id="results"></pre>
   <script src="../assets/js/time.js"></script>
+  <script src="../assets/js/parsers.js"></script>
+  <script src="cuhksz-sis-fixtures.js"></script>
   <script src="../assets/js/model.js"></script>
   <script src="../assets/js/solver.js"></script>
   <script src="../assets/js/store.js"></script>
@@ -99,6 +101,79 @@
         eq(T.formatMinutes(485), '08:05');
         eq(T.formatMinutes(1440), '24:00');
         eq(T.formatMinutes(9999), '');
+      });
+
+      /* ================= CUHKSZ-SIS 格式解析 ================= */
+
+      test('CUHKSZ-SIS 解析：三个真实示例', function () {
+        assert(window.CUHKSZ_SIS_FIXTURES && window.CUHKSZ_SIS_FIXTURES.length === 3);
+        window.CUHKSZ_SIS_FIXTURES.forEach(function (fixture) {
+          var res = CS.parsers.parse('cuhksz-sis', fixture.input);
+          assert(res.ok, fixture.name + ' 解析失败：' + res.errors.join('；'));
+          deepEq(res.course, fixture.expected, fixture.name);
+        });
+      });
+
+      test('CUHKSZ-SIS 解析：多行 meetings、多星期缩写、引号与 CRLF', function () {
+        var baseLines = window.CUHKSZ_SIS_FIXTURES[0].input.split('\n');
+        var header = baseLines.slice(0, 38);
+        var custom = header.concat([
+          'TuTh 10:30 - 11:50',
+          'MoWeFr 08:00 - 08:50',
+          'Teaching Complex C201',
+          'Qi QIAN',
+          '2027/01/11 - 2027/05/14'
+        ]).join('\n');
+        var wrapped = '"' + custom.replace(/\n/g, '\r\n') + '"';
+        var res = CS.parsers.parse('cuhksz-sis', wrapped);
+        assert(res.ok, res.errors.join('；'));
+        eq(res.course.code, 'PHY 1001 - L');
+        eq(res.course.section, '01');
+        eq(res.course.name, 'Mechanics');
+        eq(res.course.teacher, 'Qi QIAN');
+        deepEq(res.course.meetings, [
+          { day: 2, start: 630, end: 710 },
+          { day: 4, start: 630, end: 710 },
+          { day: 1, start: 480, end: 530 },
+          { day: 3, start: 480, end: 530 },
+          { day: 5, start: 480, end: 530 }
+        ]);
+      });
+
+      test('CUHKSZ-SIS 解析：空名称、格式错误与非法时间', function () {
+        var fixture = window.CUHKSZ_SIS_FIXTURES[0];
+        var lines = fixture.input.split('\n');
+        lines[0] = lines[0].slice(0, 14) + '   ';
+        var emptyName = CS.parsers.parse('cuhksz-sis', lines.join('\n'));
+        assert(emptyName.ok, emptyName.errors.join('；'));
+        eq(emptyName.course.name, '');
+        eq(emptyName.course.code, 'PHY 1001 - L');
+
+        assert(!CS.parsers.parse('cuhksz-sis', '').ok);
+        assert(!CS.parsers.parse('cuhksz-sis', 'this is not a course').ok);
+        assert(!CS.parsers.parse('unknown-format', fixture.input).ok);
+
+        var noMeetings = fixture.input.split('\n').slice(0, 37).join('\n');
+        var res1 = CS.parsers.parse('cuhksz-sis', noMeetings);
+        assert(!res1.ok && res1.errors.length > 0);
+
+        var badTimeLines = fixture.input.split('\n');
+        badTimeLines[38] = 'TuTh 10:31 - 11:50';
+        var res2 = CS.parsers.parse('cuhksz-sis', badTimeLines.join('\n'));
+        assert(!res2.ok && res2.errors.some(function (m) {
+          return m.indexOf('5 分钟') !== -1 || m.indexOf('无法解析') !== -1;
+        }), JSON.stringify(res2.errors));
+
+        var shortFirstLine = fixture.input.split('\n');
+        shortFirstLine[0] = 'short';
+        var res3 = CS.parsers.parse('cuhksz-sis', shortFirstLine.join('\n'));
+        assert(!res3.ok && res3.errors.length > 0);
+      });
+
+      test('解析模块注册表：CUHKSZ-SIS 可选', function () {
+        assert(CS.parsers && Array.isArray(CS.parsers.modules));
+        assert(CS.parsers.modules.some(function (m) { return m.id === 'cuhksz-sis' && m.label; }));
+        assert(CS.parsers.get('cuhksz-sis'));
       });
 
       /* ================= 冲突与数据校验 ================= */

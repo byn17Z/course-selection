@@ -90,6 +90,9 @@
           } else if (view === 'validation') {
             await setSample();
             click('.header-actions [data-action="validate-plan"]');
+          } else if (view === 'parser') {
+            click('.header-actions [data-action="auto-input-course"]');
+            await waitFor(function () { return D('#parser-raw-input'); });
           } else if (view === 'empty') {
             // no sample data
           }

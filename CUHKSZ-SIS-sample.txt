@@ -1,0 +1,191 @@
+sample1
+
+input1: 
+"PHY 1001 - L01   Mechanics
+CUHK(SZ) | 2026-27 Term 2 | Lecture
+Return to Shopping Cart
+View Search Results
+Select Class
+Class Details
+Status
+Open
+Open
+Class Number
+1630
+Session
+Regular Academic Session
+Units
+3 units
+Instruction Mode
+In Person
+Lecture
+Required
+Tutorial
+Required
+Class Components
+Course ID
+000016
+Offer Nbr
+1
+Career
+Undergraduate
+Dates
+2027/1/11 - 2027/5/14
+Grading
+Graded
+Location
+Main Campus
+Campus
+Main Campus
+Meeting Information
+Days & Times	Room	Instructor	Meeting Dates
+TuTh 10:30 - 11:50
+Teaching Complex C201
+Qi QIAN
+2027/01/11 - 2027/05/14"
+
+output1: {
+      "code": "PHY 1001 - L",
+      "section": "01",
+      "name": Mechanics
+      "teacher": "Qi QIAN",
+      "meetings": [
+        {
+          "day": 2,
+          "start": 630,
+          "end": 710
+        },
+        {
+          "day": 4,
+          "start": 630,
+          "end": 710
+        }
+      ]
+    }
+
+
+sample2
+
+input2: 
+"ECE 3070 - L01   Computer Organization and Systems
+CUHK(SZ) | 2026-27 Term 2 | Lecture
+Return to Shopping Cart
+View Search Results
+Select Class
+Class Details
+Status
+Open
+Open
+Class Number
+2819
+Session
+Regular Academic Session
+Units
+3 units
+Instruction Mode
+In Person
+Lecture
+Required
+Tutorial
+Required
+Class Components
+Course ID
+003271
+Offer Nbr
+1
+Career
+Undergraduate
+Dates
+2027/1/11 - 2027/5/14
+Grading
+Graded
+Location
+Main Campus
+Campus
+Main Campus
+Meeting Information
+Days & Times	Room	Instructor	Meeting Dates
+TuTh 15:30 - 16:50
+Teaching B Bldg 102
+Tao YE
+2027/01/11 - 2027/05/14"
+
+output2: {
+      "code": "ECE 3070 - L",
+      "section": "01",
+      "name": Computer Organization and Systems
+      "teacher": "Tao YE",
+      "meetings": [
+        {
+          "day": 2,
+          "start": 930,
+          "end": 1010
+        },
+        {
+          "day": 4,
+          "start": 930,
+          "end": 1010
+        }
+      ]
+    }
+
+
+sample3
+
+input3:
+"ECE 3070 - T02   Computer Organization and Systems
+CUHK(SZ) | 2026-27 Term 2 | Tutorial
+Return to Shopping Cart
+View Search Results
+Select Class
+Class Details
+Status
+Open
+Open
+Class Number
+2821
+Session
+Regular Academic Session
+Units
+3 units
+Instruction Mode
+In Person
+Lecture
+Required
+Tutorial
+Required
+Class Components
+Course ID
+003271
+Offer Nbr
+1
+Career
+Undergraduate
+Dates
+2027/1/11 - 2027/5/14
+Grading
+Graded
+Location
+Main Campus
+Campus
+Main Campus
+Meeting Information
+Days & Times	Room	Instructor	Meeting Dates
+We 19:00 - 19:50
+Teaching B Bldg 307
+Staff
+2027/01/11 - 2027/05/14"
+
+output3: {
+      "code": "ECE 3070 - T",
+      "section": "02",
+      "name": Computer Organization and Systems
+      "teacher": "Staff",
+      "meetings": [
+        {
+          "day": 3,
+          "start": 1140,
+          "end": 1190
+        }
+      ]
+    }
