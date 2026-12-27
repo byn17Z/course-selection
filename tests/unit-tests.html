@@ -173,7 +173,13 @@
       test('解析模块注册表：CUHKSZ-SIS 可选', function () {
         assert(CS.parsers && Array.isArray(CS.parsers.modules));
         assert(CS.parsers.modules.some(function (m) { return m.id === 'cuhksz-sis' && m.label; }));
-        assert(CS.parsers.get('cuhksz-sis'));
+        var mod = CS.parsers.get('cuhksz-sis');
+        assert(mod);
+        assert(mod.help && mod.help.label && mod.help.href === 'CUHKSZ-SIS.md',
+          'CUHKSZ-SIS 模块应提供获取输入字符串的说明文档链接');
+        assert(Array.isArray(mod.help.steps) && mod.help.steps.length === 3,
+          '获取方式应包含三个步骤');
+        assert(mod.help.steps.every(function (step) { return step.text && step.image; }));
       });
 
       /* ================= 冲突与数据校验 ================= */

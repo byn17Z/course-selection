@@ -1540,6 +1540,41 @@
     return module ? (module.description || '') : '未找到可用的格式解析模块。';
   }
 
+  function parserHelpHtml(module) {
+    var help = module && module.help;
+    if (!help || !help.href || !help.label) return '';
+    return ' <a class="parser-help-link" href="' + esc(help.href) + '" target="_blank" rel="noopener" ' +
+      'data-action="parser-help" aria-controls="parser-guide" aria-expanded="false">' +
+      esc(help.label) + '</a>';
+  }
+
+  function parserHelpGuideHtml(module) {
+    var help = module && module.help;
+    var steps = help && Array.isArray(help.steps) ? help.steps : [];
+    if (!steps.length) return '';
+    return '<section id="parser-guide" class="parser-guide" aria-label="如何获取输入字符串" hidden>' +
+      '<div class="parser-guide-title">如何获取输入字符串</div>' +
+      '<ol class="parser-guide-steps">' +
+        steps.map(function (step) {
+          var image = step.image
+            ? '<img src="' + esc(step.image) + '" alt="' + esc(step.alt || '') + '">'
+            : '';
+          return '<li><p>' + esc(step.text) + '</p>' + image + '</li>';
+        }).join('') +
+      '</ol></section>';
+  }
+
+  function toggleParserHelp(link) {
+    var guide = document.getElementById('parser-guide');
+    if (!guide) return;
+    var willShow = guide.hidden;
+    guide.hidden = !willShow;
+    if (link) link.setAttribute('aria-expanded', willShow ? 'true' : 'false');
+    // 指引插入在输入框上方；回到弹窗内容顶部，避免浏览器为保持焦点而停在指引末尾。
+    var body = modalRoot.querySelector('.modal-body');
+    if (body) body.scrollTop = 0;
+  }
+
   function openParserModal() {
     var modules = parserModules();
     parserState = {
@@ -1553,7 +1588,11 @@
 
   function renderParserHint() {
     var el = document.getElementById('parser-hint');
-    if (el) el.textContent = parserHintText();
+    if (!el) return;
+    var module = currentParserModule();
+    el.innerHTML = esc(parserHintText()) + parserHelpHtml(module);
+    var guideHost = document.getElementById('parser-guide-host');
+    if (guideHost) guideHost.innerHTML = parserHelpGuideHtml(module);
   }
 
   function renderParserErrors() {
@@ -1592,7 +1631,9 @@
                 (noModules ? ' disabled' : '') + '>' +
                 (noModules ? '<option value="">没有可用的解析模块</option>' : options) +
               '</select></label>' +
-            '<div class="auto-intro parser-intro" id="parser-hint">' + esc(parserHintText()) + '</div>' +
+            '<div class="auto-intro parser-intro" id="parser-hint">' + esc(parserHintText()) +
+              parserHelpHtml(currentParserModule()) + '</div>' +
+            '<div id="parser-guide-host">' + parserHelpGuideHtml(currentParserModule()) + '</div>' +
             '<label class="field"><span>输入字符串 <em>*</em></span>' +
               '<textarea id="parser-raw-input" class="input textarea" rows="12" ' +
                 'placeholder="在此粘贴 CUHKSZ-SIS 格式的课程页面文本（一次解析一门课程）…" ' +
@@ -1982,6 +2023,13 @@
     }
     var actionEl = target.closest ? target.closest('[data-action]') : null;
     if (!actionEl) return;
+    if (actionEl.dataset.action === 'parser-help') {
+      // 按住修饰键时保留普通链接行为（例如在新标签页打开原始说明文件）。
+      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      toggleParserHelp(actionEl);
+      return;
+    }
     handleAction(actionEl.dataset.action, actionEl);
   }
 

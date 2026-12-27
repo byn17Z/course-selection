@@ -182,6 +182,27 @@
       id: 'cuhksz-sis',
       label: 'CUHKSZ-SIS 格式',
       description: 'CUHKSZ-SIS：第 1 行前 12 个字符为课程代码、随后 2 个字符为课程编号，再空三个空格后为课程名称；第 39 行起每行是“星期缩写 + 时间段”（可有多行，如 TuTh 10:30 - 11:50）；meetings 结束后的第二行为授课老师。',
+      help: {
+        label: '如何获取输入字符串？',
+        href: 'CUHKSZ-SIS.md',
+        steps: [
+          {
+            text: '在教务系统（sis.cuhk.edu.cn）中搜索课程（需选择英文界面），点击查看课程信息。',
+            image: 'pic/1.png',
+            alt: '在教务系统中查看课程信息'
+          },
+          {
+            text: '选择并复制以下内容。',
+            image: 'pic/2.png',
+            alt: '选择并复制课程信息文本'
+          },
+          {
+            text: '将复制的内容粘贴至输入框中。',
+            image: 'pic/3.png',
+            alt: '将课程信息粘贴到输入字符串输入框'
+          }
+        ]
+      },
       parse: parseCuhkszSis
     }
   ];

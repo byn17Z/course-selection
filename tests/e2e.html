@@ -375,7 +375,32 @@
           includes(formatSelect.textContent, 'CUHKSZ-SIS');
           includes(D('#parser-hint').textContent, '第 39 行');
 
+          var helpLink = D('#parser-hint a[data-action="parser-help"]');
+          eq(helpLink.getAttribute('href'), 'CUHKSZ-SIS.md');
+          eq(helpLink.getAttribute('target'), '_blank');
+          includes(helpLink.textContent, '如何获取输入字符串');
+          assert(D('#parser-guide').hidden, '获取输入字符串指引默认应折叠');
           setValue('#parser-raw-input', fixture.input);
+          helpLink.click();
+          await waitFor(function () { return !D('#parser-guide').hidden; }, '展开获取输入字符串指引');
+          eq(helpLink.getAttribute('aria-expanded'), 'true');
+          includes(D('#parser-guide').textContent, 'sis.cuhk.edu.cn');
+          includes(D('#parser-guide').textContent, '粘贴至输入框中');
+          eq(DA('#parser-guide img').length, 3);
+          eq(DA('#parser-guide img')[0].getAttribute('src'), 'pic/1.png');
+          eq(DA('#parser-guide img')[1].getAttribute('src'), 'pic/2.png');
+          eq(DA('#parser-guide img')[2].getAttribute('src'), 'pic/3.png');
+          eq(D('#parser-raw-input').value, fixture.input, '展开指引不应清空已输入文本');
+          await waitFor(function () {
+            return DA('#parser-guide img').every(function (img) {
+              return img.complete && img.naturalWidth > 0;
+            });
+          }, '获取输入字符串指引的截图应成功加载');
+          helpLink.click();
+          await waitFor(function () { return D('#parser-guide').hidden; }, '收起获取输入字符串指引');
+          eq(helpLink.getAttribute('aria-expanded'), 'false');
+          eq(D('#parser-raw-input').value, fixture.input, '收起指引不应清空已输入文本');
+
           click('[data-action="parser-submit"]');
           await waitFor(function () { return !d().querySelector('.modal'); }, '解析录入完成');
           eq(state().courses.length, 1);
